@@ -1,0 +1,25 @@
+{
+  "name": "Padma Spa Owner",
+  "short_name": "Padma Owner",
+  "description": "Private Studio Management Console for Padma Spa Bridal Studio — appointments, calendar, services, revenue and settings.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f0f3",
+  "theme_color": "#2d0b1f",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

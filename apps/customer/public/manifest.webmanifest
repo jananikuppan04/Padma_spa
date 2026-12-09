@@ -1,0 +1,25 @@
+{
+  "name": "Padma Spa — Bridal Studio",
+  "short_name": "Padma Spa",
+  "description": "Book bridal makeup, hair styling, Aari work and complete parlour services with Padma in Kanchipuram.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fffaf3",
+  "theme_color": "#5b1234",
+  "categories": ["beauty", "lifestyle", "shopping"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,9 +1,12 @@
 node_modules
 .next
+out
 .env
 .env.local
 *.log
 .vercel
 dist
 *.tsbuildinfo
-.env.example
+.padma-dev-store.json
+backup
+android

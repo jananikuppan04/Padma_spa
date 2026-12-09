@@ -1,13 +1,23 @@
 {
-  "name": "padma-spa-platform",
-  "version": "1.0.0",
+  "name": "padma-spa-monorepo",
+  "version": "2.0.0",
   "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "dev": "node scripts/dev-all.mjs",
+    "dev:sync": "node scripts/dev-sync-server.mjs",
+    "dev:customer": "npm --workspace=@padma/customer run dev",
+    "dev:owner": "npm --workspace=@padma/owner run dev",
+    "build": "npm --workspace=@padma/customer run build && npm --workspace=@padma/owner run build",
+    "build:customer": "npm --workspace=@padma/customer run build",
+    "build:owner": "npm --workspace=@padma/owner run build",
+    "start:customer": "npm --workspace=@padma/customer run start",
+    "start:owner": "npm --workspace=@padma/owner run start",
+    "lint": "npm --workspace=@padma/customer run lint && npm --workspace=@padma/owner run lint",
+    "typecheck": "npm --workspace=@padma/shared run typecheck && npm --workspace=@padma/customer run typecheck && npm --workspace=@padma/owner run typecheck"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.110.7",

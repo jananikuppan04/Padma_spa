@@ -1,4 +1,4 @@
-import type { BridalPackage, Service, Staff, StudioSettings, WorkingHour } from "./types";
+import type { BridalPackage, GalleryItem, Service, Staff, StudioSettings, WorkingHour } from "./types";
 
 export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   studioName: "Padma Spa",
@@ -7,9 +7,19 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
   phone: "+91 95431 02039",
   whatsappNumber: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "919543102039",
   address: "47, Puthupalayam, Playerpalayam, Kanchipuram, Tamil Nadu 631501",
-  bookingNotice: "Bridal bookings are open — reserve your date early",
+  bookingNotice: "Bridal & celebration inquiries open — share your program details",
+  heroImageUrl: "/images/padma-bride.png",
   defaultDepositPercent: 30,
 };
+
+export const STUDIO_IMAGE_PRESETS = [
+  { label: "Padma Bridal Portrait (Home)", url: "/images/padma-bride.png" },
+  { label: "Bridal & Party Makeup", url: "/images/categories/makeup.jpg" },
+  { label: "South Indian Bridal Hair", url: "/images/categories/hair.jpg" },
+  { label: "Custom Aari Embroidery", url: "/images/categories/aari.jpg" },
+  { label: "Parlour & Spa Ritual", url: "/images/categories/parlour.jpg" },
+  { label: "Signature Glow Facial", url: "/images/categories/skin.jpg" },
+] as const;
 
 export const studio = {
   name: DEFAULT_STUDIO_SETTINGS.studioName,
@@ -35,6 +45,32 @@ export const SERVICE_CATEGORIES = [
   "Skin",
 ] as const;
 
+export const PROGRAM_TYPES = [
+  "Wedding / Muhurtham",
+  "Engagement / Reception",
+  "Party / Family Function",
+  "Bridal Trial & Consultation",
+  "Custom Aari Design Discussion",
+  "Regular Studio Parlour Care",
+] as const;
+
+export const PREFERRED_SESSIONS = [
+  "Early Morning (Before 9 AM)",
+  "Morning (9 AM – 12 PM)",
+  "Afternoon (12 PM – 4 PM)",
+  "Evening (4 PM – 8 PM)",
+  "Flexible / Discuss with Padma",
+] as const;
+
+export function getCategoryImage(category: string): string {
+  const key = category.trim().toLowerCase();
+  if (key.includes("makeup")) return "/images/categories/makeup.jpg";
+  if (key.includes("hair")) return "/images/categories/hair.jpg";
+  if (key.includes("aari")) return "/images/categories/aari.jpg";
+  if (key.includes("skin")) return "/images/categories/skin.jpg";
+  return "/images/categories/parlour.jpg";
+}
+
 export const services: Service[] = [
   {
     id: "bridal-signature",
@@ -42,8 +78,11 @@ export const services: Service[] = [
     category: "Makeup",
     duration: 150,
     price: 8500,
+    priceMin: 7500,
+    priceMax: 10500,
     depositPercent: 30,
     description: "HD bridal makeup, saree draping, hair styling and finishing touches.",
+    image: "/images/categories/makeup.jpg",
     active: true,
     featured: true,
   },
@@ -53,8 +92,11 @@ export const services: Service[] = [
     category: "Makeup",
     duration: 90,
     price: 2500,
+    priceMin: 2000,
+    priceMax: 3000,
     depositPercent: 30,
     description: "A consultation and complete trial to finalize your wedding-day look.",
+    image: "/images/categories/makeup.jpg",
     active: true,
     featured: true,
   },
@@ -64,8 +106,11 @@ export const services: Service[] = [
     category: "Makeup",
     duration: 75,
     price: 3500,
+    priceMin: 3000,
+    priceMax: 4500,
     depositPercent: 30,
     description: "Camera-ready makeup tailored to your outfit, event and personal style.",
+    image: "/images/categories/makeup.jpg",
     active: true,
   },
   {
@@ -74,8 +119,11 @@ export const services: Service[] = [
     category: "Hair",
     duration: 60,
     price: 1800,
+    priceMin: 1500,
+    priceMax: 2500,
     depositPercent: 30,
     description: "Contemporary, traditional and occasion hairstyles with secure finishing.",
+    image: "/images/categories/hair.jpg",
     active: true,
     featured: true,
   },
@@ -85,8 +133,11 @@ export const services: Service[] = [
     category: "Aari Work",
     duration: 60,
     price: 3000,
+    priceMin: 2500,
+    priceMax: 5000,
     depositPercent: 30,
     description: "Handmade Aari embroidery consultation and design planning.",
+    image: "/images/categories/aari.jpg",
     active: true,
   },
   {
@@ -95,8 +146,11 @@ export const services: Service[] = [
     category: "Skin",
     duration: 60,
     price: 2499,
+    priceMin: 2000,
+    priceMax: 3000,
     depositPercent: 30,
     description: "A brightening and hydrating facial for smooth, celebration-ready skin.",
+    image: "/images/categories/skin.jpg",
     active: true,
   },
   {
@@ -105,8 +159,11 @@ export const services: Service[] = [
     category: "Hair",
     duration: 75,
     price: 1999,
+    priceMin: 1800,
+    priceMax: 2500,
     depositPercent: 30,
     description: "Scalp care, deep conditioning and a relaxing finish for healthier hair.",
+    image: "/images/categories/hair.jpg",
     active: true,
   },
   {
@@ -115,8 +172,11 @@ export const services: Service[] = [
     category: "Parlour",
     duration: 120,
     price: 2999,
+    priceMin: 2500,
+    priceMax: 3800,
     depositPercent: 30,
     description: "Threading, waxing, manicure, pedicure and essential grooming in one visit.",
+    image: "/images/categories/parlour.jpg",
     active: true,
   },
 ];
@@ -170,23 +230,32 @@ export const bridalPackages: BridalPackage[] = [
   {
     name: "Classic Bride",
     price: 32000,
+    priceMin: 28000,
+    priceMax: 36000,
     description: "Essential bridal makeup, hair styling and saree draping.",
     features: ["HD makeup", "Traditional hair styling", "Saree draping", "Lashes"],
     serviceCode: "bridal-signature",
+    image: "/images/categories/makeup.jpg",
   },
   {
     name: "Signature Bride",
     price: 52000,
+    priceMin: 48000,
+    priceMax: 60000,
     description: "A complete plan from consultation and trial to the wedding day.",
     features: ["Consultation & trial", "Airbrush makeup", "Premium hairstyle", "Skin prep ritual"],
     serviceCode: "bridal-trial",
+    image: "/images/categories/hair.jpg",
   },
   {
     name: "Royal Bride",
     price: 85000,
+    priceMin: 75000,
+    priceMax: 95000,
     description: "Multi-event artistry and personal support for the full celebration.",
     features: ["Two event looks", "Premium products", "Pre-bridal ritual", "On-location support"],
     serviceCode: "bridal-signature",
+    image: "/images/categories/aari.jpg",
   },
 ];
 
@@ -197,6 +266,7 @@ export const GALLERY_PORTFOLIO = [
     category: "Makeup",
     caption: "Luminous bridal finish paired with classic temple jewellery & jasmine.",
     serviceId: "bridal-signature",
+    image: "/images/padma-bride.png",
   },
   {
     id: "traditional-hair",
@@ -204,6 +274,7 @@ export const GALLERY_PORTFOLIO = [
     category: "Hair",
     caption: "Secure floral hair styling crafted for long muhurtham ceremonies.",
     serviceId: "hair-styling",
+    image: "/images/categories/hair.jpg",
   },
   {
     id: "aari-embroidery",
@@ -211,6 +282,7 @@ export const GALLERY_PORTFOLIO = [
     category: "Aari Work",
     caption: "Hand-embroidered zari, beads and custom silk blouse planning.",
     serviceId: "aari-blouse",
+    image: "/images/categories/aari.jpg",
   },
   {
     id: "bridal-trial-session",
@@ -218,19 +290,33 @@ export const GALLERY_PORTFOLIO = [
     category: "Makeup",
     caption: "Shade matching and draping preview ahead of the wedding day.",
     serviceId: "bridal-trial",
+    image: "/images/categories/makeup.jpg",
   },
   {
     id: "pre-bridal-glow",
-    title: "Pre-Bridal Skin & Spa Ritual",
-    category: "Parlour",
-    caption: "Calm skin prep, glow facials and complete parlour grooming.",
+    title: "Pre-Bridal Skin & Glow Ritual",
+    category: "Skin",
+    caption: "Calm skin prep and brightening facial rituals ahead of celebrations.",
     serviceId: "glow-facial",
+    image: "/images/categories/skin.jpg",
   },
   {
-    id: "party-occasion",
-    title: "Reception & Sangeet Glam",
-    category: "Makeup",
-    caption: "Soft-glam evening artistry tailored to silk and contemporary wear.",
-    serviceId: "party-makeup",
+    id: "complete-parlour-care",
+    title: "Complete Parlour Care",
+    category: "Parlour",
+    caption: "Relaxing full-service grooming and beauty rituals under one roof.",
+    serviceId: "full-parlour",
+    image: "/images/categories/parlour.jpg",
   },
 ] as const;
+
+export const DEFAULT_GALLERY_ITEMS: GalleryItem[] = GALLERY_PORTFOLIO.map((item, idx) => ({
+  id: item.id,
+  title: item.title,
+  category: item.category,
+  caption: item.caption,
+  serviceId: item.serviceId,
+  image: item.image,
+  sortOrder: idx + 1,
+  active: true,
+}));

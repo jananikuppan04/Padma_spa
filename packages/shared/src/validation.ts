@@ -1,4 +1,4 @@
-import type { BlockedDate, BookingStatus, BusySlot, NewBookingInput, WorkingHour } from "./types";
+import type { BlockedDate, BookingStatus, BusySlot, NewBookingInput, Service, WorkingHour } from "./types";
 
 export const ACTIVE_BOOKING_STATUSES: BookingStatus[] = [
   "pending",
@@ -7,8 +7,29 @@ export const ACTIVE_BOOKING_STATUSES: BookingStatus[] = [
   "in_service",
 ];
 
+export const CONFIRMED_OCCUPYING_STATUSES: BookingStatus[] = [
+  "confirmed",
+  "checked_in",
+  "in_service",
+];
+
 export function formatInr(amount: number): string {
   return `₹${Math.round(amount).toLocaleString("en-IN")}`;
+}
+
+export function formatPriceRange(min: number, max: number): string {
+  const safeMin = Math.max(0, Math.round(min));
+  const safeMax = Math.max(safeMin, Math.round(max));
+  if (safeMin === safeMax) {
+    return `Approx. ${formatInr(safeMin)}`;
+  }
+  return `${formatInr(safeMin)} – ${formatInr(safeMax)}`;
+}
+
+export function formatServicePriceRange(service: Pick<Service, "price" | "priceMin" | "priceMax">): string {
+  const min = service.priceMin || Math.max(500, Math.floor((service.price * 0.85) / 100) * 100);
+  const max = service.priceMax || Math.ceil((service.price * 1.2) / 100) * 100;
+  return formatPriceRange(min, max);
 }
 
 export function normalizePhoneDigits(phone: string): string {
@@ -36,13 +57,16 @@ export function validateBookingInput(input: NewBookingInput): { valid: boolean; 
     return { valid: false, error: "Please enter a valid email address or leave it blank." };
   }
   if (!input.serviceId) {
-    return { valid: false, error: "Please choose a service." };
+    return { valid: false, error: "Please choose a service or program." };
+  }
+  if (!input.programType?.trim()) {
+    return { valid: false, error: "Please select the program or occasion." };
   }
   if (!input.date || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
-    return { valid: false, error: "Please choose a valid appointment date." };
+    return { valid: false, error: "Please choose your preferred date." };
   }
-  if (!input.time) {
-    return { valid: false, error: "Please select an available time slot." };
+  if (input.venueType === "on_location" && (input.venueAddress?.trim().length ?? 0) < 3) {
+    return { valid: false, error: "Please enter the hall, mall, or venue location for on-location service." };
   }
   return { valid: true };
 }
@@ -52,6 +76,8 @@ export function validateServiceInput(input: {
   category: string;
   duration: number;
   price: number;
+  priceMin?: number;
+  priceMax?: number;
   depositPercent: number;
 }): { valid: boolean; error?: string } {
   if (input.name.trim().length < 2) {
@@ -64,7 +90,14 @@ export function validateServiceInput(input: {
     return { valid: false, error: "Duration must be between 15 and 600 minutes." };
   }
   if (!Number.isFinite(input.price) || input.price < 0) {
-    return { valid: false, error: "Price cannot be negative." };
+    return { valid: false, error: "Base reference price cannot be negative." };
+  }
+  if (
+    input.priceMin !== undefined &&
+    input.priceMax !== undefined &&
+    input.priceMax < input.priceMin
+  ) {
+    return { valid: false, error: "Maximum range price cannot be less than minimum range price." };
   }
   if (!Number.isFinite(input.depositPercent) || input.depositPercent < 0 || input.depositPercent > 100) {
     return { valid: false, error: "Deposit percent must be between 0 and 100." };
@@ -96,7 +129,7 @@ export function minutesToTime12(totalMinutes: number): string {
   return `${String(hrs12).padStart(2, "0")}:${String(mins).padStart(2, "0")} ${period}`;
 }
 
-export function toIndiaIso(date: string, time: string): string {
+export function toIndiaIso(date: string, time = "09:00 AM"): string {
   const totalMinutes = timeToMinutes(time);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
@@ -121,7 +154,7 @@ export function getNowIndiaMinutes(): number {
 
 export function getIsoDay(dateStr: string): number {
   const d = new Date(`${dateStr}T12:00:00+05:30`);
-  const jsDay = d.getDay(); // 0=Sun .. 6=Sat
+  const jsDay = d.getDay();
   return jsDay === 0 ? 7 : jsDay;
 }
 

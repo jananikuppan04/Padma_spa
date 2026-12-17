@@ -23,7 +23,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@padma/shared"],
   ...(isCapacitorExport ? { output: "export" } : {}),
   images: {
-    unoptimized: isCapacitorExport,
+    unoptimized: true,
   },
 };
 

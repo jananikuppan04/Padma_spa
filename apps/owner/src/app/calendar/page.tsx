@@ -2,7 +2,6 @@
 
 import {
   ACTIVE_BOOKING_STATUSES,
-  formatInr,
   getTodayIndiaDate,
   type BookingStatus,
 } from "@padma/shared";
@@ -201,11 +200,11 @@ export default function OwnerCalendarPage() {
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <strong>{b.time} · {b.customerName}</strong>
+                  <strong>{b.status === "pending" ? b.preferredSession : b.time} · {b.customerName}</strong>
                   <span className={`status-pill status-${b.status}`}>{b.status.replace("_", " ")}</span>
                 </div>
                 <span style={{ fontSize: "0.8rem", color: "var(--muted)" }}>
-                  {b.serviceName} ({b.duration} min) · {formatInr(b.total)} · {b.phone}
+                  {b.serviceName} ({b.programType}) · {b.venueType === "on_location" ? `On-Location (${b.venueAddress || "Venue"})` : "Studio"} · {b.phone}
                 </span>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {b.status === "pending" && (

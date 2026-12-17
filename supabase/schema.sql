@@ -36,8 +36,22 @@ create table if not exists public.studio_settings (
   phone text not null default '+91 95431 02039',
   whatsapp_number text not null default '919543102039',
   address text not null default '47, Puthupalayam, Playerpalayam, Kanchipuram, Tamil Nadu 631501',
-  booking_notice text not null default 'Bridal bookings are open — reserve your date early',
+  booking_notice text not null default 'Bridal & celebration inquiries open — share your program details',
+  hero_image_url text not null default '/images/padma-bride.png',
   default_deposit_percent integer not null default 30 check (default_deposit_percent between 0 and 100),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.gallery_items (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  category text not null,
+  caption text not null default '',
+  service_code text not null default 'bridal-signature',
+  image_url text not null,
+  sort_order integer not null default 0,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
@@ -49,6 +63,9 @@ create table if not exists public.services (
   description text not null default '',
   duration_minutes integer not null check (duration_minutes between 15 and 600),
   price numeric(10,2) not null check (price >= 0),
+  price_min numeric(10,2),
+  price_max numeric(10,2),
+  image_url text,
   deposit_percent integer not null default 30 check (deposit_percent between 0 and 100),
   active boolean not null default true,
   created_at timestamptz not null default now(),
@@ -107,6 +124,11 @@ create table if not exists public.bookings (
   staff_id uuid not null references public.staff(id),
   starts_at timestamptz not null,
   ends_at timestamptz not null,
+  program_type text not null default 'Studio Visit',
+  venue_type text not null default 'studio' check (venue_type in ('studio', 'on_location')),
+  venue_address text,
+  preferred_session text not null default 'Flexible / Discuss with Padma',
+  price_range_label text,
   total_amount numeric(10,2) not null,
   deposit_amount numeric(10,2) not null default 0,
   payment_status text not null default 'unpaid' check (payment_status in ('unpaid','pending','paid','refunded','failed')),
@@ -119,7 +141,7 @@ create table if not exists public.bookings (
     exclude using gist (
       staff_id with =,
       tstzrange(starts_at, ends_at, '[)') with &&
-    ) where (status in ('pending','confirmed','checked_in','in_service'))
+    ) where (status in ('confirmed','checked_in','in_service'))
 );
 
 create table if not exists public.transactions (
@@ -264,8 +286,8 @@ create trigger transactions_sync_booking_payment
   after insert or update or delete on public.transactions
   for each row execute function public.sync_booking_payment_status();
 
--- Public booking entry point. The exclusion constraint is the final protection
--- against two customers reserving overlapping time for the same artist.
+-- Public booking inquiry entry point. Pending requests notify the Owner Console;
+-- overlap exclusion constraint protects confirmed & active scheduled appointments.
 create or replace function public.create_booking(
   p_customer_name text,
   p_phone text,
@@ -273,7 +295,11 @@ create or replace function public.create_booking(
   p_service_code text,
   p_staff_code text,
   p_starts_at timestamptz,
-  p_notes text default ''
+  p_notes text default '',
+  p_program_type text default 'Studio Visit',
+  p_venue_type text default 'studio',
+  p_venue_address text default '',
+  p_preferred_session text default 'Flexible / Discuss with Padma'
 )
 returns table (
   id uuid,
@@ -288,6 +314,11 @@ returns table (
   staff_name text,
   starts_at timestamptz,
   duration_minutes integer,
+  program_type text,
+  venue_type text,
+  venue_address text,
+  preferred_session text,
+  price_range_label text,
   total_amount numeric,
   deposit_amount numeric,
   payment_status text,
@@ -303,15 +334,15 @@ declare
   v_staff public.staff%rowtype;
   v_booking public.bookings%rowtype;
   v_local_date date;
-  v_local_time time;
-  v_iso_day smallint;
-  v_hours public.working_hours%rowtype;
+  v_range_label text;
 begin
   if length(trim(p_customer_name)) < 2 or length(regexp_replace(trim(p_phone), '\D', '', 'g')) < 10 then
     raise exception 'Please enter a valid name and 10-digit phone number.';
   end if;
-  if p_starts_at <= now() then
-    raise exception 'Appointments must be booked in the future.';
+
+  v_local_date := (p_starts_at at time zone 'Asia/Kolkata')::date;
+  if v_local_date < (now() at time zone 'Asia/Kolkata')::date then
+    raise exception 'Please choose today or a future date.';
   end if;
 
   select * into v_service from public.services where code = p_service_code and active;
@@ -327,53 +358,46 @@ begin
     raise exception 'The selected artist does not provide this service.';
   end if;
 
-  v_local_date := (p_starts_at at time zone 'Asia/Kolkata')::date;
-  v_local_time := (p_starts_at at time zone 'Asia/Kolkata')::time;
-  v_iso_day := extract(isodow from v_local_date);
-
   if exists (
     select 1 from public.blocked_dates
     where date = v_local_date and (staff_id is null or staff_id = v_staff.id)
   ) then
-    raise exception 'The studio or selected artist is unavailable on this date.';
+    raise exception 'Padma Spa is unavailable on this date.';
   end if;
 
-  select * into v_hours from public.working_hours
-  where iso_day = v_iso_day and (staff_id = v_staff.id or staff_id is null)
-  order by staff_id nulls last limit 1;
+  v_range_label := '₹' || to_char(coalesce(v_service.price_min, v_service.price), 'FM99,99,999') ||
+                   ' – ₹' || to_char(coalesce(v_service.price_max, v_service.price), 'FM99,99,999');
 
-  if not found or v_hours.is_closed or v_local_time < v_hours.opens_at
-     or (v_local_time + make_interval(mins => v_service.duration_minutes)) > v_hours.closes_at then
-    raise exception 'The selected time is outside working hours.';
-  end if;
-
-  begin
-    insert into public.bookings (
-      reference, customer_id, customer_name, phone, email, service_id, staff_id,
-      starts_at, ends_at, total_amount, deposit_amount, payment_status, status, notes
-    ) values (
-      'PAD-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6)),
-      auth.uid(),
-      trim(p_customer_name), trim(p_phone), nullif(trim(p_email), ''),
-      v_service.id, v_staff.id, p_starts_at,
-      p_starts_at + make_interval(mins => v_service.duration_minutes),
-      v_service.price, round(v_service.price * v_service.deposit_percent / 100, 2),
-      'unpaid', 'pending', nullif(trim(p_notes), '')
-    ) returning * into v_booking;
-  exception when exclusion_violation then
-    raise exception 'That time was just booked. Please choose another available slot.';
-  end;
+  insert into public.bookings (
+    reference, customer_id, customer_name, phone, email, service_id, staff_id,
+    starts_at, ends_at, program_type, venue_type, venue_address, preferred_session,
+    price_range_label, total_amount, deposit_amount, payment_status, status, notes
+  ) values (
+    'PAD-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6)),
+    auth.uid(),
+    trim(p_customer_name), trim(p_phone), nullif(trim(p_email), ''),
+    v_service.id, v_staff.id, p_starts_at,
+    p_starts_at + make_interval(mins => v_service.duration_minutes),
+    coalesce(nullif(trim(p_program_type), ''), 'Studio Visit'),
+    case when p_venue_type = 'on_location' then 'on_location' else 'studio' end,
+    nullif(trim(p_venue_address), ''),
+    coalesce(nullif(trim(p_preferred_session), ''), 'Flexible / Discuss with Padma'),
+    v_range_label,
+    v_service.price, round(v_service.price * v_service.deposit_percent / 100, 2),
+    'unpaid', 'pending', nullif(trim(p_notes), '')
+  ) returning * into v_booking;
 
   return query select
     v_booking.id, v_booking.reference, v_booking.customer_id, v_booking.customer_name, v_booking.phone,
     v_booking.email, v_service.code, v_service.name, v_staff.code, v_staff.name,
-    v_booking.starts_at, v_service.duration_minutes, v_booking.total_amount,
-    v_booking.deposit_amount, v_booking.payment_status, v_booking.status, v_booking.notes, v_booking.created_at;
+    v_booking.starts_at, v_service.duration_minutes, v_booking.program_type,
+    v_booking.venue_type, v_booking.venue_address, v_booking.preferred_session,
+    v_booking.price_range_label, v_booking.total_amount, v_booking.deposit_amount,
+    v_booking.payment_status, v_booking.status, v_booking.notes, v_booking.created_at;
 end;
 $$;
 
--- Safe public availability endpoint: exposes only busy artist/time pairs,
--- never customer names, phone numbers, notes or payment information.
+-- Safe public availability endpoint: exposes only confirmed/active busy artist/time pairs.
 create or replace function public.get_busy_slots(p_from date, p_to date)
 returns table (staff_code text, starts_at timestamptz, ends_at timestamptz)
 language sql
@@ -384,7 +408,7 @@ as $$
   from public.bookings b
   join public.staff st on st.id = b.staff_id
   where (b.starts_at at time zone 'Asia/Kolkata')::date between p_from and p_to
-    and b.status in ('pending','confirmed','checked_in','in_service')
+    and b.status in ('confirmed','checked_in','in_service')
   order by b.starts_at;
 $$;
 
@@ -402,6 +426,11 @@ returns table (
   staff_name text,
   starts_at timestamptz,
   duration_minutes integer,
+  program_type text,
+  venue_type text,
+  venue_address text,
+  preferred_session text,
+  price_range_label text,
   total_amount numeric,
   deposit_amount numeric,
   payment_status text,
@@ -416,7 +445,9 @@ as $$
   select
     b.id, b.reference, b.customer_name, b.phone, b.email,
     se.code, se.name, st.code, st.name,
-    b.starts_at, se.duration_minutes, b.total_amount, b.deposit_amount,
+    b.starts_at, se.duration_minutes, b.program_type,
+    b.venue_type, b.venue_address, b.preferred_session, b.price_range_label,
+    b.total_amount, b.deposit_amount,
     b.payment_status, b.status, b.notes, b.created_at
   from public.bookings b
   join public.services se on se.id = b.service_id
@@ -427,6 +458,7 @@ as $$
   limit 1;
 $$;
 
+alter table public.gallery_items enable row level security;
 alter table public.profiles enable row level security;
 alter table public.studio_settings enable row level security;
 alter table public.services enable row level security;
@@ -443,6 +475,12 @@ drop policy if exists "Public read studio settings" on public.studio_settings;
 create policy "Public read studio settings" on public.studio_settings for select using (true);
 drop policy if exists "Admins manage studio settings" on public.studio_settings;
 create policy "Admins manage studio settings" on public.studio_settings for all using (public.is_admin()) with check (public.is_admin());
+
+-- Gallery items
+drop policy if exists "Public read active gallery" on public.gallery_items;
+create policy "Public read active gallery" on public.gallery_items for select using (active or public.is_admin());
+drop policy if exists "Admins manage gallery" on public.gallery_items;
+create policy "Admins manage gallery" on public.gallery_items for all using (public.is_admin()) with check (public.is_admin());
 
 -- Services
 drop policy if exists "Public read active services" on public.services;
@@ -507,7 +545,7 @@ create policy "Admins read audit logs" on public.audit_logs for select using (pu
 drop policy if exists "Admins create audit logs" on public.audit_logs;
 create policy "Admins create audit logs" on public.audit_logs for insert with check (public.is_admin());
 
-grant execute on function public.create_booking(text,text,text,text,text,timestamptz,text) to anon, authenticated;
+grant execute on function public.create_booking(text,text,text,text,text,timestamptz,text,text,text,text,text) to anon, authenticated;
 grant execute on function public.get_busy_slots(date,date) to anon, authenticated;
 grant execute on function public.lookup_booking(text,text) to anon, authenticated;
 
@@ -536,23 +574,30 @@ do $$ begin
   alter publication supabase_realtime add table public.transactions;
 exception when duplicate_object then null;
 end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.gallery_items;
+exception when duplicate_object then null;
+end $$;
+
+notify pgrst, 'reload schema';
 
 -- Seed studio settings
 insert into public.studio_settings(id) values (1) on conflict (id) do nothing;
 
--- Seed the published Padma Spa services.
-insert into public.services(code,name,category,description,duration_minutes,price) values
-('bridal-signature','Signature Bridal Makeup','Makeup','HD bridal makeup, saree draping, hair styling and finishing touches.',150,8500),
-('bridal-trial','Bridal Makeup Trial','Makeup','Consultation and trial to finalise the wedding-day look.',90,2500),
-('party-makeup','Party Makeup','Makeup','Camera-ready event makeup tailored to the client.',75,3500),
-('hair-styling','Hair Styling','Hair','Traditional and contemporary occasion hair styling.',60,1800),
-('aari-blouse','Custom Aari Blouse Work','Aari Work','Handmade Aari embroidery consultation and design planning.',60,3000),
-('glow-facial','Signature Glow Facial','Skin','Brightening and hydrating facial care.',60,2499),
-('hair-spa','Nourishing Hair Spa','Hair','Scalp care and deep conditioning.',75,1999),
-('full-parlour','Complete Parlour Care','Parlour','Essential grooming and parlour services A to Z.',120,2999)
+-- Seed the published Padma Spa services with approximate price ranges.
+insert into public.services(code,name,category,description,duration_minutes,price,price_min,price_max) values
+('bridal-signature','Signature Bridal Makeup','Makeup','HD bridal makeup, saree draping, hair styling and finishing touches.',150,8500,7500,10500),
+('bridal-trial','Bridal Makeup Trial','Makeup','Consultation and trial to finalise the wedding-day look.',90,2500,2000,3000),
+('party-makeup','Party Makeup','Makeup','Camera-ready event makeup tailored to the client.',75,3500,3000,4500),
+('hair-styling','Hair Styling','Hair','Traditional and contemporary occasion hair styling.',60,1800,1500,2500),
+('aari-blouse','Custom Aari Blouse Work','Aari Work','Handmade Aari embroidery consultation and design planning.',60,3000,2500,5000),
+('glow-facial','Signature Glow Facial','Skin','Brightening and hydrating facial care.',60,2499,2000,3000),
+('hair-spa','Nourishing Hair Spa','Hair','Scalp care and deep conditioning.',75,1999,1800,2500),
+('full-parlour','Complete Parlour Care','Parlour','Essential grooming and parlour services A to Z.',120,2999,2500,3800)
 on conflict (code) do update set
   name=excluded.name, category=excluded.category, description=excluded.description,
-  duration_minutes=excluded.duration_minutes, price=excluded.price;
+  duration_minutes=excluded.duration_minutes, price=excluded.price,
+  price_min=excluded.price_min, price_max=excluded.price_max;
 
 insert into public.staff(code,name,role_title) values
 ('padma-owner','Padma','Owner & Lead Artist')

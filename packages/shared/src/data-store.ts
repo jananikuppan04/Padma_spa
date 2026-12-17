@@ -1,6 +1,8 @@
 import {
+  DEFAULT_GALLERY_ITEMS,
   DEFAULT_STUDIO_SETTINGS,
   DEFAULT_WORKING_HOURS,
+  getCategoryImage,
   SINGLE_ARTIST_ID,
   services as defaultServices,
   staff as defaultStaff,
@@ -13,19 +15,26 @@ import type {
   BusySlot,
   CustomerSummary,
   DataSourceMode,
+  GalleryItem,
   NewBookingInput,
   NewTransactionInput,
   PaymentStatus,
   Profile,
   Service,
+  SignUpResult,
   StudioSettings,
   TransactionRecord,
+  VenueType,
   WorkingHour,
 } from "./types";
 import {
   ACTIVE_BOOKING_STATUSES,
+  CONFIRMED_OCCUPYING_STATUSES,
+  formatServicePriceRange,
+  getNowIndiaMinutes,
   getTodayIndiaDate,
   hasTimeOverlap,
+  minutesToTime12,
   normalizePhoneDigits,
   timeToMinutes,
   toIndiaIso,
@@ -34,13 +43,14 @@ import {
 } from "./validation";
 
 const LOCAL_SYNC_URL = "http://127.0.0.1:3099";
-const LOCAL_STORE_KEY = "padma-spa-local-store-v2";
+const LOCAL_STORE_KEY = "padma-spa-local-store-v4";
 const LOCAL_CUSTOMER_KEY = "padma-customer-local-session";
 const LOCAL_OWNER_KEY = "padma-owner-local-session";
 const LOCAL_CUSTOMER_USERS_KEY = "padma-customer-local-users";
 
 type LocalStoreState = {
   services: Service[];
+  galleryItems: GalleryItem[];
   workingHours: WorkingHour[];
   studioSettings: StudioSettings;
   blockedDates: BlockedDate[];
@@ -61,6 +71,7 @@ type LocalCustomerUser = {
 function createInitialLocalState(): LocalStoreState {
   return {
     services: defaultServices.map((s) => ({ ...s })),
+    galleryItems: DEFAULT_GALLERY_ITEMS.map((g) => ({ ...g })),
     workingHours: DEFAULT_WORKING_HOURS.map((w) => ({ ...w })),
     studioSettings: { ...DEFAULT_STUDIO_SETTINGS },
     blockedDates: [],
@@ -106,7 +117,12 @@ function readBrowserStore(): LocalStoreState {
     return initial;
   }
   try {
-    return JSON.parse(raw) as LocalStoreState;
+    const parsed = JSON.parse(raw) as LocalStoreState;
+    if (!parsed.galleryItems) parsed.galleryItems = DEFAULT_GALLERY_ITEMS.map((g) => ({ ...g }));
+    if (!parsed.studioSettings.heroImageUrl) {
+      parsed.studioSettings.heroImageUrl = DEFAULT_STUDIO_SETTINGS.heroImageUrl;
+    }
+    return parsed;
   } catch {
     return createInitialLocalState();
   }
@@ -122,7 +138,11 @@ function writeBrowserStore(next: LocalStoreState) {
 async function readLocalState(mode: DataSourceMode): Promise<LocalStoreState> {
   if (mode === "local-sync") {
     const res = await fetch(`${LOCAL_SYNC_URL}/state`, { cache: "no-store" });
-    if (res.ok) return (await res.json()) as LocalStoreState;
+    if (res.ok) {
+      const parsed = (await res.json()) as LocalStoreState;
+      if (!parsed.galleryItems) parsed.galleryItems = DEFAULT_GALLERY_ITEMS.map((g) => ({ ...g }));
+      return parsed;
+    }
   }
   return readBrowserStore();
 }
@@ -153,17 +173,49 @@ async function mutateLocalState(
 }
 
 function mapDbService(row: Record<string, unknown>): Service {
+  const category = String(row.category ?? "Parlour");
+  const price = Number(row.price ?? 0);
+  const priceMin =
+    row.price_min != null
+      ? Number(row.price_min)
+      : Math.max(500, Math.floor((price * 0.85) / 100) * 100);
+  const priceMax =
+    row.price_max != null
+      ? Number(row.price_max)
+      : Math.ceil((price * 1.2) / 100) * 100;
   return {
     id: String(row.code),
     dbId: String(row.id),
     name: String(row.name),
-    category: String(row.category),
+    category,
     duration: Number(row.duration_minutes ?? 60),
-    price: Number(row.price ?? 0),
+    price,
+    priceMin,
+    priceMax,
     depositPercent: Number(row.deposit_percent ?? 30),
     description: String(row.description ?? ""),
+    image: row.image_url ? String(row.image_url) : getCategoryImage(category),
     active: Boolean(row.active ?? true),
     featured: ["bridal-signature", "bridal-trial", "hair-styling"].includes(String(row.code)),
+  };
+}
+
+function parsePackedBookingMeta(notesRaw?: string | null) {
+  if (!notesRaw) return null;
+  const match = notesRaw.match(/\[PadmaInquiry\s+([^\]]+)\]\s*(.*)$/s);
+  if (!match) return null;
+  const metaPart = match[1];
+  const userNotes = match[2]?.trim() || undefined;
+  const extract = (key: string) => {
+    const m = metaPart.match(new RegExp(`${key}=([^|]+)`));
+    return m ? m[1].trim() : undefined;
+  };
+  return {
+    programType: extract("program"),
+    venueType: extract("venue") === "on_location" ? ("on_location" as VenueType) : ("studio" as VenueType),
+    venueAddress: extract("addr"),
+    preferredSession: extract("session"),
+    userNotes,
   };
 }
 
@@ -171,13 +223,27 @@ function mapDbBooking(row: Record<string, unknown>): Booking {
   const service = (row.services ?? {}) as Record<string, unknown>;
   const artist = (row.staff ?? {}) as Record<string, unknown>;
   const startsAt = new Date(String(row.starts_at));
-  const time = startsAt.toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-    timeZone: "Asia/Kolkata",
-  }).toUpperCase();
+  const time = startsAt
+    .toLocaleTimeString("en-IN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+      timeZone: "Asia/Kolkata",
+    })
+    .toUpperCase();
   const date = startsAt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const total = Number(row.total_amount ?? service.price ?? 0);
+  const priceMin =
+    service.price_min != null
+      ? Number(service.price_min)
+      : Math.max(500, Math.floor((total * 0.85) / 100) * 100);
+  const priceMax =
+    service.price_max != null
+      ? Number(service.price_max)
+      : Math.ceil((total * 1.2) / 100) * 100;
+
+  const rawNotes = row.notes ? String(row.notes) : undefined;
+  const packed = parsePackedBookingMeta(rawNotes);
 
   return {
     id: String(row.id),
@@ -192,14 +258,42 @@ function mapDbBooking(row: Record<string, unknown>): Booking {
     staffName: String(artist.name ?? row.staff_name ?? "Padma"),
     date,
     time,
+    preferredSession: String(
+      row.preferred_session ?? packed?.preferredSession ?? "Flexible / Discuss with Padma",
+    ),
+    programType: String(row.program_type ?? packed?.programType ?? "Studio Visit"),
+    venueType: (row.venue_type
+      ? row.venue_type === "on_location"
+        ? "on_location"
+        : "studio"
+      : packed?.venueType ?? "studio") as VenueType,
+    venueAddress: row.venue_address
+      ? String(row.venue_address)
+      : packed?.venueAddress,
+    priceRangeLabel: row.price_range_label
+      ? String(row.price_range_label)
+      : formatServicePriceRange({ price: total, priceMin, priceMax }),
     duration: Number(service.duration_minutes ?? row.duration_minutes ?? 60),
-    total: Number(row.total_amount ?? service.price ?? 0),
+    total,
     deposit: Number(row.deposit_amount ?? 0),
     paymentStatus: (row.payment_status ? String(row.payment_status) : "unpaid") as PaymentStatus,
     status: String(row.status) as BookingStatus,
-    notes: row.notes ? String(row.notes) : undefined,
+    notes: packed ? packed.userNotes : rawNotes,
     createdAt: String(row.created_at ?? new Date().toISOString()),
     updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+  };
+}
+
+function mapDbGalleryItem(row: Record<string, unknown>): GalleryItem {
+  return {
+    id: String(row.id),
+    title: String(row.title ?? ""),
+    category: String(row.category ?? "Makeup"),
+    caption: String(row.caption ?? ""),
+    serviceId: String(row.service_code ?? "bridal-signature"),
+    image: String(row.image_url ?? "/images/padma-bride.png"),
+    sortOrder: Number(row.sort_order ?? 0),
+    active: Boolean(row.active ?? true),
   };
 }
 
@@ -226,6 +320,17 @@ function simpleHash(raw: string): string {
   return String(hash);
 }
 
+function pickSafeFutureTimeForLegacyRpc(date: string): string {
+  const today = getTodayIndiaDate();
+  if (date > today) return "10:00 AM";
+  const nowMins = getNowIndiaMinutes() + 30;
+  const rounded = Math.ceil(nowMins / 30) * 30;
+  if (rounded >= 9 * 60 && rounded <= 17 * 60) {
+    return minutesToTime12(rounded);
+  }
+  return "05:30 PM";
+}
+
 export function createStudioStore(appType: "customer" | "owner") {
   const authStorageKey = appType === "owner" ? "padma-owner-auth" : "padma-customer-auth";
 
@@ -247,36 +352,61 @@ export function createStudioStore(appType: "customer" | "owner") {
           whatsappNumber: String(data.whatsapp_number ?? DEFAULT_STUDIO_SETTINGS.whatsappNumber),
           address: String(data.address ?? DEFAULT_STUDIO_SETTINGS.address),
           bookingNotice: String(data.booking_notice ?? DEFAULT_STUDIO_SETTINGS.bookingNotice),
+          heroImageUrl: String(data.hero_image_url ?? DEFAULT_STUDIO_SETTINGS.heroImageUrl),
           defaultDepositPercent: Number(data.default_deposit_percent ?? 30),
         };
       }
       return DEFAULT_STUDIO_SETTINGS;
     }
     const state = await readLocalState(mode);
-    return state.studioSettings;
+    return {
+      ...DEFAULT_STUDIO_SETTINGS,
+      ...state.studioSettings,
+    };
   }
 
   async function updateStudioSettings(patch: Partial<StudioSettings>): Promise<StudioSettings> {
     const mode = await resolveMode();
     if (mode === "supabase") {
       const sb = getSupabaseClient(authStorageKey)!;
-      const { error } = await sb
+      const payload: Record<string, unknown> = {
+        ...(patch.studioName !== undefined ? { studio_name: patch.studioName } : {}),
+        ...(patch.subtitle !== undefined ? { subtitle: patch.subtitle } : {}),
+        ...(patch.tagline !== undefined ? { tagline: patch.tagline } : {}),
+        ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
+        ...(patch.whatsappNumber !== undefined ? { whatsapp_number: patch.whatsappNumber } : {}),
+        ...(patch.address !== undefined ? { address: patch.address } : {}),
+        ...(patch.bookingNotice !== undefined ? { booking_notice: patch.bookingNotice } : {}),
+        ...(patch.heroImageUrl !== undefined ? { hero_image_url: patch.heroImageUrl } : {}),
+        ...(patch.defaultDepositPercent !== undefined
+          ? { default_deposit_percent: patch.defaultDepositPercent }
+          : {}),
+      };
+      const { data, error } = await sb
         .from("studio_settings")
-        .update({
-          ...(patch.studioName !== undefined ? { studio_name: patch.studioName } : {}),
-          ...(patch.subtitle !== undefined ? { subtitle: patch.subtitle } : {}),
-          ...(patch.tagline !== undefined ? { tagline: patch.tagline } : {}),
-          ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
-          ...(patch.whatsappNumber !== undefined ? { whatsapp_number: patch.whatsappNumber } : {}),
-          ...(patch.address !== undefined ? { address: patch.address } : {}),
-          ...(patch.bookingNotice !== undefined ? { booking_notice: patch.bookingNotice } : {}),
-          ...(patch.defaultDepositPercent !== undefined
-            ? { default_deposit_percent: patch.defaultDepositPercent }
-            : {}),
-        })
-        .eq("id", 1);
-      if (error) throw new Error(error.message);
-      return getStudioSettings();
+        .upsert({ id: 1, ...payload }, { onConflict: "id" })
+        .select("*")
+        .single();
+      if (error) {
+        if (error.message.includes("Could not find") || error.message.includes("does not exist")) {
+          throw new Error(`Please run supabase/migrations/20261209_dual_app_upgrade.sql in Supabase SQL Editor (${error.message}).`);
+        }
+        throw new Error(error.message);
+      }
+      if (!data) {
+        throw new Error("Unable to save studio settings. Confirm your account has owner role in public.profiles.");
+      }
+      return {
+        studioName: String(data.studio_name ?? DEFAULT_STUDIO_SETTINGS.studioName),
+        subtitle: String(data.subtitle ?? DEFAULT_STUDIO_SETTINGS.subtitle),
+        tagline: String(data.tagline ?? DEFAULT_STUDIO_SETTINGS.tagline),
+        phone: String(data.phone ?? DEFAULT_STUDIO_SETTINGS.phone),
+        whatsappNumber: String(data.whatsapp_number ?? DEFAULT_STUDIO_SETTINGS.whatsappNumber),
+        address: String(data.address ?? DEFAULT_STUDIO_SETTINGS.address),
+        bookingNotice: String(data.booking_notice ?? DEFAULT_STUDIO_SETTINGS.bookingNotice),
+        heroImageUrl: String(data.hero_image_url ?? DEFAULT_STUDIO_SETTINGS.heroImageUrl),
+        defaultDepositPercent: Number(data.default_deposit_percent ?? 30),
+      };
     }
     const next = await mutateLocalState(mode, (state) => ({
       ...state,
@@ -296,7 +426,8 @@ export function createStudioStore(appType: "customer" | "owner") {
       return (data ?? []).map(mapDbService);
     }
     const state = await readLocalState(mode);
-    return includeInactive ? state.services : state.services.filter((s) => s.active);
+    const list = state.services.map((s) => ({ ...s, image: s.image || getCategoryImage(s.category) }));
+    return includeInactive ? list : list.filter((s) => s.active);
   }
 
   async function createService(input: {
@@ -304,8 +435,11 @@ export function createStudioStore(appType: "customer" | "owner") {
     category: string;
     duration: number;
     price: number;
+    priceMin: number;
+    priceMax: number;
     depositPercent: number;
     description: string;
+    image?: string;
   }): Promise<Service> {
     const validation = validateServiceInput(input);
     if (!validation.valid) throw new Error(validation.error);
@@ -319,24 +453,47 @@ export function createStudioStore(appType: "customer" | "owner") {
       "-" +
       Math.floor(100 + Math.random() * 900);
 
+    const chosenImage = input.image?.trim() || getCategoryImage(input.category);
+
     const mode = await resolveMode();
     if (mode === "supabase") {
       const sb = getSupabaseClient(authStorageKey)!;
-      const { data, error } = await sb
-        .from("services")
-        .insert({
-          code,
-          name: input.name.trim(),
-          category: input.category.trim(),
-          description: input.description.trim(),
-          duration_minutes: input.duration,
-          price: input.price,
-          deposit_percent: input.depositPercent,
-          active: true,
-        })
-        .select("*")
-        .single();
-      if (error) throw new Error(error.message);
+      const fullPayload = {
+        code,
+        name: input.name.trim(),
+        category: input.category.trim(),
+        description: input.description.trim(),
+        duration_minutes: input.duration,
+        price: input.price,
+        price_min: input.priceMin,
+        price_max: input.priceMax,
+        image_url: chosenImage,
+        deposit_percent: input.depositPercent,
+        active: true,
+      };
+      const { data, error } = await sb.from("services").insert(fullPayload).select("*").single();
+      if (error) {
+        // Fallback if image_url / price_min columns haven't been added via migration yet
+        if (error.message.includes("image_url") || error.message.includes("price_min")) {
+          const { data: legacyData, error: legacyErr } = await sb
+            .from("services")
+            .insert({
+              code,
+              name: input.name.trim(),
+              category: input.category.trim(),
+              description: input.description.trim(),
+              duration_minutes: input.duration,
+              price: input.price,
+              deposit_percent: input.depositPercent,
+              active: true,
+            })
+            .select("*")
+            .single();
+          if (legacyErr) throw new Error(legacyErr.message);
+          return mapDbService(legacyData);
+        }
+        throw new Error(error.message);
+      }
       return mapDbService(data);
     }
 
@@ -346,8 +503,11 @@ export function createStudioStore(appType: "customer" | "owner") {
       category: input.category.trim(),
       duration: input.duration,
       price: input.price,
+      priceMin: input.priceMin,
+      priceMax: input.priceMax,
       depositPercent: input.depositPercent,
       description: input.description.trim(),
+      image: chosenImage,
       active: true,
     };
     await mutateLocalState(mode, (state) => ({
@@ -359,30 +519,182 @@ export function createStudioStore(appType: "customer" | "owner") {
 
   async function updateService(
     serviceCode: string,
-    patch: Partial<Pick<Service, "name" | "category" | "duration" | "price" | "depositPercent" | "description" | "active">>,
+    patch: Partial<
+      Pick<
+        Service,
+        "name" | "category" | "duration" | "price" | "priceMin" | "priceMax" | "depositPercent" | "description" | "image" | "active"
+      >
+    >,
   ): Promise<void> {
     const mode = await resolveMode();
     if (mode === "supabase") {
       const sb = getSupabaseClient(authStorageKey)!;
+      const fullPatch: Record<string, unknown> = {
+        ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+        ...(patch.category !== undefined ? { category: patch.category.trim() } : {}),
+        ...(patch.duration !== undefined ? { duration_minutes: patch.duration } : {}),
+        ...(patch.price !== undefined ? { price: patch.price } : {}),
+        ...(patch.priceMin !== undefined ? { price_min: patch.priceMin } : {}),
+        ...(patch.priceMax !== undefined ? { price_max: patch.priceMax } : {}),
+        ...(patch.image !== undefined ? { image_url: patch.image } : {}),
+        ...(patch.depositPercent !== undefined ? { deposit_percent: patch.depositPercent } : {}),
+        ...(patch.description !== undefined ? { description: patch.description.trim() } : {}),
+        ...(patch.active !== undefined ? { active: patch.active } : {}),
+      };
+      const { error } = await sb.from("services").update(fullPatch).eq("code", serviceCode);
+      if (error) {
+        if (error.message.includes("image_url") || error.message.includes("price_min")) {
+          const fallbackPatch = { ...fullPatch };
+          delete fallbackPatch.image_url;
+          delete fallbackPatch.price_min;
+          delete fallbackPatch.price_max;
+          const { error: legacyErr } = await sb.from("services").update(fallbackPatch).eq("code", serviceCode);
+          if (legacyErr) throw new Error(legacyErr.message);
+          throw new Error("Core service details updated, but image_url/price_min columns are not in Supabase yet. Run supabase/migrations/20261209_dual_app_upgrade.sql in SQL Editor.");
+        }
+        throw new Error(error.message);
+      }
+      return;
+    }
+
+    await mutateLocalState(mode, (state) => ({
+      ...state,
+      services: state.services.map((s) =>
+        s.id === serviceCode
+          ? {
+              ...s,
+              ...patch,
+              image: patch.image ?? (patch.category ? getCategoryImage(patch.category) : s.image),
+            }
+          : s,
+      ),
+    }));
+  }
+
+  async function listGalleryItems(includeInactive = false): Promise<GalleryItem[]> {
+    const mode = await resolveMode();
+    if (mode === "supabase") {
+      const sb = getSupabaseClient(authStorageKey)!;
+      let query = sb.from("gallery_items").select("*").order("sort_order", { ascending: true });
+      if (!includeInactive) query = query.eq("active", true);
+      const { data, error } = await query;
+      if (error) {
+        return DEFAULT_GALLERY_ITEMS;
+      }
+      if (!data || data.length === 0) return DEFAULT_GALLERY_ITEMS;
+      return data.map(mapDbGalleryItem);
+    }
+    const state = await readLocalState(mode);
+    const items = state.galleryItems ?? DEFAULT_GALLERY_ITEMS;
+    return includeInactive ? items : items.filter((g) => g.active);
+  }
+
+  async function createGalleryItem(input: {
+    title: string;
+    category: string;
+    caption: string;
+    serviceId: string;
+    image: string;
+  }): Promise<GalleryItem> {
+    if (!input.title.trim() || !input.image.trim()) {
+      throw new Error("Gallery title and image are required.");
+    }
+    const mode = await resolveMode();
+    if (mode === "supabase") {
+      const sb = getSupabaseClient(authStorageKey)!;
+      const { data, error } = await sb
+        .from("gallery_items")
+        .insert({
+          title: input.title.trim(),
+          category: input.category.trim(),
+          caption: input.caption.trim(),
+          service_code: input.serviceId || "bridal-signature",
+          image_url: input.image,
+          sort_order: Math.floor(Date.now() / 1000) % 100000,
+          active: true,
+        })
+        .select("*")
+        .single();
+      if (error) {
+        if (error.message.includes("gallery_items")) {
+          throw new Error("Please run supabase/migrations/20261209_dual_app_upgrade.sql in Supabase SQL Editor to create the gallery_items table.");
+        }
+        throw new Error(error.message);
+      }
+      return mapDbGalleryItem(data);
+    }
+
+    const created: GalleryItem = {
+      id: crypto.randomUUID(),
+      title: input.title.trim(),
+      category: input.category.trim(),
+      caption: input.caption.trim(),
+      serviceId: input.serviceId || "bridal-signature",
+      image: input.image,
+      sortOrder: Date.now(),
+      active: true,
+    };
+    await mutateLocalState(mode, (state) => ({
+      ...state,
+      galleryItems: [...(state.galleryItems ?? DEFAULT_GALLERY_ITEMS), created],
+    }));
+    return created;
+  }
+
+  async function updateGalleryItem(
+    id: string,
+    patch: Partial<Pick<GalleryItem, "title" | "category" | "caption" | "serviceId" | "image" | "active">>,
+  ): Promise<void> {
+    const mode = await resolveMode();
+    if (mode === "supabase") {
+      const sb = getSupabaseClient(authStorageKey)!;
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id);
+      if (!isUuid) {
+        await createGalleryItem({
+          title: patch.title ?? "Studio Look",
+          category: patch.category ?? "Makeup",
+          caption: patch.caption ?? "",
+          serviceId: patch.serviceId ?? "bridal-signature",
+          image: patch.image ?? "/images/padma-bride.png",
+        });
+        return;
+      }
       const { error } = await sb
-        .from("services")
+        .from("gallery_items")
         .update({
-          ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+          ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
           ...(patch.category !== undefined ? { category: patch.category.trim() } : {}),
-          ...(patch.duration !== undefined ? { duration_minutes: patch.duration } : {}),
-          ...(patch.price !== undefined ? { price: patch.price } : {}),
-          ...(patch.depositPercent !== undefined ? { deposit_percent: patch.depositPercent } : {}),
-          ...(patch.description !== undefined ? { description: patch.description.trim() } : {}),
+          ...(patch.caption !== undefined ? { caption: patch.caption.trim() } : {}),
+          ...(patch.serviceId !== undefined ? { service_code: patch.serviceId } : {}),
+          ...(patch.image !== undefined ? { image_url: patch.image } : {}),
           ...(patch.active !== undefined ? { active: patch.active } : {}),
         })
-        .eq("code", serviceCode);
+        .eq("id", id);
       if (error) throw new Error(error.message);
       return;
     }
 
     await mutateLocalState(mode, (state) => ({
       ...state,
-      services: state.services.map((s) => (s.id === serviceCode ? { ...s, ...patch } : s)),
+      galleryItems: (state.galleryItems ?? DEFAULT_GALLERY_ITEMS).map((item) =>
+        item.id === id ? { ...item, ...patch } : item,
+      ),
+    }));
+  }
+
+  async function deleteGalleryItem(id: string): Promise<void> {
+    const mode = await resolveMode();
+    if (mode === "supabase") {
+      const sb = getSupabaseClient(authStorageKey)!;
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id);
+      if (!isUuid) return;
+      const { error } = await sb.from("gallery_items").delete().eq("id", id);
+      if (error) throw new Error(error.message);
+      return;
+    }
+    await mutateLocalState(mode, (state) => ({
+      ...state,
+      galleryItems: (state.galleryItems ?? DEFAULT_GALLERY_ITEMS).filter((g) => g.id !== id),
     }));
   }
 
@@ -520,7 +832,7 @@ export function createStudioStore(appType: "customer" | "owner") {
     }
     const state = await readLocalState(mode);
     return state.bookings
-      .filter((b) => ACTIVE_BOOKING_STATUSES.includes(b.status))
+      .filter((b) => CONFIRMED_OCCUPYING_STATUSES.includes(b.status))
       .map((b) => ({
         staffId: b.staffId,
         date: b.date,
@@ -533,6 +845,7 @@ export function createStudioStore(appType: "customer" | "owner") {
     const check = validateBookingInput(input);
     if (!check.valid) throw new Error(check.error);
 
+    const sessionTime = input.time || pickSafeFutureTimeForLegacyRpc(input.date);
     const mode = await resolveMode();
     if (mode === "supabase") {
       const sb = getSupabaseClient(authStorageKey)!;
@@ -542,12 +855,58 @@ export function createStudioStore(appType: "customer" | "owner") {
         p_email: input.email.trim(),
         p_service_code: input.serviceId,
         p_staff_code: SINGLE_ARTIST_ID,
-        p_starts_at: toIndiaIso(input.date, input.time),
+        p_starts_at: toIndiaIso(input.date, sessionTime),
         p_notes: input.notes?.trim() ?? "",
+        p_program_type: input.programType.trim(),
+        p_venue_type: input.venueType,
+        p_venue_address: input.venueAddress?.trim() ?? "",
+        p_preferred_session: input.preferredSession.trim(),
       });
-      if (error) throw new Error(error.message);
-      const result = Array.isArray(data) ? data[0] : data;
-      return mapDbBooking(result as Record<string, unknown>);
+
+      if (!error) {
+        const result = Array.isArray(data) ? data[0] : data;
+        const mapped = mapDbBooking(result as Record<string, unknown>);
+        rememberMyBookingRef(mapped.reference);
+        return mapped;
+      }
+
+      // Backward-compatible fallback when live Supabase still has the original 7-param create_booking RPC
+      if (error.message.includes("Could not find the function public.create_booking")) {
+        const packedMeta = [
+          `program=${input.programType.trim()}`,
+          `venue=${input.venueType}`,
+          input.venueType === "on_location" && input.venueAddress?.trim()
+            ? `addr=${input.venueAddress.trim()}`
+            : "",
+          `session=${input.preferredSession.trim()}`,
+        ]
+          .filter(Boolean)
+          .join(" | ");
+        const combinedNotes = `[PadmaInquiry ${packedMeta}]${input.notes?.trim() ? ` ${input.notes.trim()}` : ""}`;
+
+        const { data: legacyData, error: legacyErr } = await sb.rpc("create_booking", {
+          p_customer_name: input.customerName.trim(),
+          p_phone: input.phone.trim(),
+          p_email: input.email.trim(),
+          p_service_code: input.serviceId,
+          p_staff_code: SINGLE_ARTIST_ID,
+          p_starts_at: toIndiaIso(input.date, sessionTime),
+          p_notes: combinedNotes,
+        });
+        if (legacyErr) throw new Error(legacyErr.message);
+        const legacyResult = Array.isArray(legacyData) ? legacyData[0] : legacyData;
+        const mapped = mapDbBooking({
+          ...(legacyResult as Record<string, unknown>),
+          program_type: input.programType.trim(),
+          venue_type: input.venueType,
+          venue_address: input.venueType === "on_location" ? input.venueAddress?.trim() : undefined,
+          preferred_session: input.preferredSession.trim(),
+        });
+        rememberMyBookingRef(mapped.reference);
+        return mapped;
+      }
+
+      throw new Error(error.message);
     }
 
     const session = getLocalCustomerSession();
@@ -557,21 +916,12 @@ export function createStudioStore(appType: "customer" | "owner") {
       const service = state.services.find((s) => s.id === input.serviceId && s.active);
       if (!service) throw new Error("Selected service is unavailable.");
 
-      const isBlocked = state.blockedDates.some((d) => d.date === input.date);
-      if (isBlocked) throw new Error("Padma Spa is closed or blocked on this date.");
-
-      const start = timeToMinutes(input.time);
-      const collision = state.bookings.some(
-        (existing) =>
-          existing.date === input.date &&
-          existing.staffId === SINGLE_ARTIST_ID &&
-          ACTIVE_BOOKING_STATUSES.includes(existing.status) &&
-          hasTimeOverlap(start, service.duration, timeToMinutes(existing.time), existing.duration),
-      );
-      if (collision) {
-        throw new Error("Padma is already booked during that time. Please select another slot.");
+      const blocked = state.blockedDates.find((d) => d.date === input.date);
+      if (blocked) {
+        throw new Error(`Padma Spa is unavailable on ${input.date}: ${blocked.reason}.`);
       }
 
+      const rangeLabel = formatServicePriceRange(service);
       const booking: Booking = {
         id: crypto.randomUUID(),
         reference: `PAD-${Math.floor(100000 + Math.random() * 900000)}`,
@@ -584,7 +934,12 @@ export function createStudioStore(appType: "customer" | "owner") {
         staffId: SINGLE_ARTIST_ID,
         staffName: defaultStaff[0].name,
         date: input.date,
-        time: input.time,
+        time: sessionTime,
+        preferredSession: input.preferredSession.trim(),
+        programType: input.programType.trim(),
+        venueType: input.venueType,
+        venueAddress: input.venueType === "on_location" ? input.venueAddress?.trim() : undefined,
+        priceRangeLabel: rangeLabel,
         duration: service.duration,
         total: service.price,
         deposit: Math.round((service.price * service.depositPercent) / 100),
@@ -600,15 +955,24 @@ export function createStudioStore(appType: "customer" | "owner") {
       };
     });
 
-    if (typeof window !== "undefined" && createdBooking) {
-      const savedRefs = JSON.parse(window.localStorage.getItem("padma-my-booking-refs") || "[]") as string[];
-      window.localStorage.setItem(
-        "padma-my-booking-refs",
-        JSON.stringify(Array.from(new Set([...savedRefs, (createdBooking as Booking).reference]))),
-      );
+    if (createdBooking) {
+      rememberMyBookingRef((createdBooking as Booking).reference);
     }
 
     return createdBooking!;
+  }
+
+  function rememberMyBookingRef(reference: string) {
+    if (typeof window === "undefined") return;
+    try {
+      const savedRefs = JSON.parse(window.localStorage.getItem("padma-my-booking-refs") || "[]") as string[];
+      window.localStorage.setItem(
+        "padma-my-booking-refs",
+        JSON.stringify(Array.from(new Set([...savedRefs, reference]))),
+      );
+    } catch {
+      // ignore
+    }
   }
 
   async function lookupBookingByReference(reference: string, phone: string): Promise<Booking | null> {
@@ -646,10 +1010,21 @@ export function createStudioStore(appType: "customer" | "owner") {
       if (!sessionData.session) return [];
       const { data, error } = await sb
         .from("bookings")
-        .select("*, services(code,name,duration_minutes,price), staff(code,name)")
+        .select("*, services(code,name,duration_minutes,price,price_min,price_max), staff(code,name)")
         .eq("customer_id", sessionData.session.user.id)
         .order("starts_at", { ascending: false });
-      if (error) throw new Error(error.message);
+      if (error) {
+        // Retry without newer columns if migration not yet run
+        const { data: fallbackData, error: fallbackErr } = await sb
+          .from("bookings")
+          .select("*, services(code,name,duration_minutes,price), staff(code,name)")
+          .order("starts_at", { ascending: false });
+        if (fallbackErr) return [];
+        const email = sessionData.session.user.email?.toLowerCase();
+        return (fallbackData ?? [])
+          .filter((r: Record<string, unknown>) => String(r.email ?? "").toLowerCase() === email)
+          .map(mapDbBooking);
+      }
       return (data ?? []).map(mapDbBooking);
     }
 
@@ -667,7 +1042,7 @@ export function createStudioStore(appType: "customer" | "owner") {
         }
         return refs.includes(b.reference);
       })
-      .sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
+      .sort((a, b) => `${b.date} ${b.createdAt}`.localeCompare(`${a.date} ${a.createdAt}`));
   }
 
   async function listAllBookings(): Promise<Booking[]> {
@@ -676,33 +1051,82 @@ export function createStudioStore(appType: "customer" | "owner") {
       const sb = getSupabaseClient(authStorageKey)!;
       const { data, error } = await sb
         .from("bookings")
-        .select("*, services(code,name,duration_minutes,price), staff(code,name)")
-        .order("starts_at", { ascending: true });
-      if (error) throw new Error(error.message);
+        .select("*, services(code,name,duration_minutes,price,price_min,price_max), staff(code,name)")
+        .order("created_at", { ascending: false });
+      if (error) {
+        const { data: legacyData, error: legacyErr } = await sb
+          .from("bookings")
+          .select("*, services(code,name,duration_minutes,price), staff(code,name)")
+          .order("created_at", { ascending: false });
+        if (legacyErr) throw new Error(legacyErr.message);
+        return (legacyData ?? []).map(mapDbBooking);
+      }
       return (data ?? []).map(mapDbBooking);
     }
     const state = await readLocalState(mode);
-    return [...state.bookings].sort((a, b) => {
-      const dateCmp = a.date.localeCompare(b.date);
-      if (dateCmp !== 0) return dateCmp;
-      return timeToMinutes(a.time) - timeToMinutes(b.time);
-    });
+    return [...state.bookings].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async function updateBookingStatus(id: string, status: BookingStatus): Promise<void> {
+  async function updateBookingStatus(
+    id: string,
+    status: BookingStatus,
+    schedule?: { time?: string; total?: number },
+  ): Promise<void> {
     const mode = await resolveMode();
     if (mode === "supabase") {
       const sb = getSupabaseClient(authStorageKey)!;
-      const { error } = await sb.from("bookings").update({ status }).eq("id", id);
+      const patch: Record<string, unknown> = { status };
+      if (schedule?.total !== undefined && Number.isFinite(schedule.total)) {
+        patch.total_amount = schedule.total;
+      }
+      if (schedule?.time) {
+        const { data: row } = await sb.from("bookings").select("starts_at, services(duration_minutes)").eq("id", id).single();
+        if (row) {
+          const dateStr = new Date(String(row.starts_at)).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+          const rawSvc = Array.isArray(row.services) ? row.services[0] : row.services;
+          const svc = (rawSvc ?? {}) as { duration_minutes?: number };
+          const dur = Number(svc.duration_minutes ?? 60);
+          const isoStart = toIndiaIso(dateStr, schedule.time);
+          const endDate = new Date(new Date(isoStart).getTime() + dur * 60000);
+          patch.starts_at = isoStart;
+          patch.ends_at = endDate.toISOString();
+        }
+      }
+      const { error } = await sb.from("bookings").update(patch).eq("id", id);
       if (error) throw new Error(error.message);
       return;
     }
-    await mutateLocalState(mode, (state) => ({
-      ...state,
-      bookings: state.bookings.map((b) =>
-        b.id === id ? { ...b, status, updatedAt: new Date().toISOString() } : b,
-      ),
-    }));
+
+    await mutateLocalState(mode, (state) => {
+      const target = state.bookings.find((b) => b.id === id);
+      if (!target) throw new Error("Booking not found.");
+      const nextTime = schedule?.time ?? target.time;
+      const nextTotal = schedule?.total !== undefined ? schedule.total : target.total;
+
+      if (CONFIRMED_OCCUPYING_STATUSES.includes(status)) {
+        const startMins = timeToMinutes(nextTime);
+        const collision = state.bookings.some(
+          (other) =>
+            other.id !== id &&
+            other.date === target.date &&
+            other.staffId === target.staffId &&
+            CONFIRMED_OCCUPYING_STATUSES.includes(other.status) &&
+            hasTimeOverlap(startMins, target.duration, timeToMinutes(other.time), other.duration),
+        );
+        if (collision) {
+          throw new Error(`Padma already has a confirmed booking overlapping ${nextTime} on ${target.date}. Assign a different slot before confirming.`);
+        }
+      }
+
+      return {
+        ...state,
+        bookings: state.bookings.map((b) =>
+          b.id === id
+            ? { ...b, status, time: nextTime, total: nextTotal, updatedAt: new Date().toISOString() }
+            : b,
+        ),
+      };
+    });
   }
 
   async function listTransactions(): Promise<TransactionRecord[]> {
@@ -713,7 +1137,7 @@ export function createStudioStore(appType: "customer" | "owner") {
         .from("transactions")
         .select("*, bookings(reference, customer_name, services(name))")
         .order("recorded_at", { ascending: false });
-      if (error) throw new Error(error.message);
+      if (error) return [];
       return (data ?? []).map((row: Record<string, unknown>) => {
         const b = (row.bookings ?? {}) as Record<string, unknown>;
         const s = (b.services ?? {}) as Record<string, unknown>;
@@ -891,7 +1315,21 @@ export function createStudioStore(appType: "customer" | "owner") {
         .select("*")
         .eq("id", sessionData.session.user.id)
         .maybeSingle();
-      if (error || !data) return null;
+      if (error || !data) {
+        // Return fallback customer metadata if profile trigger hasn't populated yet
+        if (appType === "customer") {
+          const meta = sessionData.session.user.user_metadata ?? {};
+          return {
+            id: sessionData.session.user.id,
+            email: String(sessionData.session.user.email ?? ""),
+            fullName: String(meta.full_name ?? ""),
+            phone: String(meta.phone ?? ""),
+            role: "customer",
+            glowPoints: 0,
+          };
+        }
+        return null;
+      }
       return {
         id: String(data.id),
         email: String(data.email ?? sessionData.session.user.email ?? ""),
@@ -915,7 +1353,7 @@ export function createStudioStore(appType: "customer" | "owner") {
     phone: string;
     email: string;
     password: string;
-  }): Promise<Profile> {
+  }): Promise<SignUpResult> {
     if (input.fullName.trim().length < 2) throw new Error("Please enter your full name.");
     if (normalizePhoneDigits(input.phone).length < 10) throw new Error("Enter a valid 10-digit phone number.");
     if (!input.email.includes("@")) throw new Error("Enter a valid email address.");
@@ -934,15 +1372,36 @@ export function createStudioStore(appType: "customer" | "owner") {
           },
         },
       });
-      if (error) throw new Error(error.message);
-      if (!data.user) throw new Error("Account created. Please verify your email before signing in.");
+      if (error) {
+        if (error.message.toLowerCase().includes("rate limit")) {
+          throw new Error(
+            "Supabase email rate limit reached. In Supabase Dashboard → Authentication → Providers → Email, turn OFF 'Confirm email' (and Save) so new customers can create accounts immediately without sending emails.",
+          );
+        }
+        throw new Error(error.message);
+      }
+
+      if (!data.session) {
+        return {
+          profile: null,
+          needsEmailConfirmation: true,
+          message:
+            "Account created! Check your email inbox to confirm your email address, then sign in. (Or disable 'Confirm email' in Supabase Auth → Providers → Email for instant sign-in.)",
+        };
+      }
+
+      const loaded = await getCurrentProfile();
       return {
-        id: data.user.id,
-        email: input.email.trim(),
-        fullName: input.fullName.trim(),
-        phone: input.phone.trim(),
-        role: "customer",
-        glowPoints: 0,
+        profile: loaded ?? {
+          id: data.user!.id,
+          email: input.email.trim(),
+          fullName: input.fullName.trim(),
+          phone: input.phone.trim(),
+          role: "customer",
+          glowPoints: 0,
+        },
+        needsEmailConfirmation: false,
+        message: "Account created and signed in!",
       };
     }
 
@@ -969,7 +1428,11 @@ export function createStudioStore(appType: "customer" | "owner") {
       glowPoints: created.glowPoints,
     };
     window.localStorage.setItem(LOCAL_CUSTOMER_KEY, JSON.stringify(profile));
-    return profile;
+    return {
+      profile,
+      needsEmailConfirmation: false,
+      message: "Account created and signed in!",
+    };
   }
 
   async function signInCustomer(email: string, password: string): Promise<Profile> {
@@ -1035,9 +1498,13 @@ export function createStudioStore(appType: "customer" | "owner") {
       const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw new Error(error.message);
       const profile = await getCurrentProfile();
-      if (!profile || !["owner", "manager"].includes(profile.role)) {
+      if (!profile) {
         await sb.auth.signOut();
-        throw new Error("Access denied: this account is not authorized as Padma Spa owner.");
+        throw new Error("Signed in, but no row found in public.profiles. Run schema.sql and set role = 'owner' for this email.");
+      }
+      if (!["owner", "manager"].includes(profile.role)) {
+        await sb.auth.signOut();
+        throw new Error(`Access denied: account role is '${profile.role}'. Promote this email to 'owner' in Supabase SQL Editor.`);
       }
       return profile;
     }
@@ -1104,8 +1571,17 @@ export function createStudioStore(appType: "customer" | "owner") {
           .on("postgres_changes", { event: "*", schema: "public", table: "transactions" }, () =>
             onChange({ table: "transactions" }),
           )
+          .on("postgres_changes", { event: "*", schema: "public", table: "gallery_items" }, () =>
+            onChange({ table: "gallery_items" }),
+          )
           .subscribe();
+
+        const { data: authListener } = sb.auth.onAuthStateChange(() => {
+          onChange({ table: "auth" });
+        });
+
         cleanup = () => {
+          authListener.subscription.unsubscribe();
           void sb.removeChannel(channel);
         };
         return;
@@ -1150,6 +1626,10 @@ export function createStudioStore(appType: "customer" | "owner") {
     listServices,
     createService,
     updateService,
+    listGalleryItems,
+    createGalleryItem,
+    updateGalleryItem,
+    deleteGalleryItem,
     listWorkingHours,
     updateWorkingHour,
     listBlockedDates,

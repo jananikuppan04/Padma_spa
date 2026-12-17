@@ -1,10 +1,11 @@
 "use client";
 
-import { buildWhatsAppUrl, formatInr, type Booking } from "@padma/shared";
+import { buildWhatsAppUrl, type Booking } from "@padma/shared";
 import {
   CalendarDays,
   CheckCircle2,
   Gift,
+  MapPin,
   MessageCircle,
   Search,
   Sparkles,
@@ -23,7 +24,7 @@ function BookingCard({ booking, whatsappNumber }: { booking: Booking; whatsappNu
 
   const waHref = buildWhatsAppUrl(
     whatsappNumber,
-    `Hello Padma Spa, checking on my booking ${booking.reference} (${booking.serviceName} on ${booking.date} at ${booking.time}).`,
+    `Hello Padma Spa, checking on my booking ${booking.reference} (${booking.serviceName} · ${booking.programType} on ${booking.date}).`,
   );
 
   return (
@@ -31,7 +32,7 @@ function BookingCard({ booking, whatsappNumber }: { booking: Booking; whatsappNu
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
         <div>
           <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "var(--wine)" }}>
-            {booking.reference}
+            {booking.reference} · {booking.programType}
           </span>
           <h3 style={{ margin: "2px 0 0", fontSize: "1.08rem" }}>{booking.serviceName}</h3>
         </div>
@@ -40,10 +41,15 @@ function BookingCard({ booking, whatsappNumber }: { booking: Booking; whatsappNu
         </span>
       </div>
 
-      <div style={{ fontSize: "0.84rem", color: "var(--muted)", display: "flex", flexWrap: "wrap", gap: "6px 14px" }}>
-        <span>{booking.date} · {booking.time}</span>
-        <span>With {booking.staffName}</span>
-        <span>{booking.duration} min · {formatInr(booking.total)}</span>
+      <div style={{ fontSize: "0.82rem", color: "var(--muted)", display: "grid", gap: 4 }}>
+        <span>{booking.date} · {booking.preferredSession}</span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <MapPin size={14} color="var(--wine)" />
+          {booking.venueType === "on_location"
+            ? `On-Location: ${booking.venueAddress || "Venue / Mall / Hall"}`
+            : "Straight at Padma Spa Studio"}
+        </span>
+        <span>Est. Price Range: <strong style={{ color: "var(--burgundy)" }}>{booking.priceRangeLabel}</strong></span>
       </div>
 
       {!isCancelled && (
@@ -70,9 +76,9 @@ function BookingCard({ booking, whatsappNumber }: { booking: Booking; whatsappNu
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, paddingTop: 4 }}>
         <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-          Payment: <strong style={{ textTransform: "capitalize", color: "var(--ink)" }}>{booking.paymentStatus}</strong>
+          With {booking.staffName}
         </span>
-        <a href={waHref} target="_blank" rel="noreferrer" className="btn btn-blush btn-sm">
+        <a href={waHref} target="_blank" rel="noreferrer" className="btn btn-whatsapp btn-sm">
           <MessageCircle size={15} /> WhatsApp
         </a>
       </div>
@@ -114,11 +120,11 @@ export default function RewardsAndAppointmentsPage() {
     <div style={{ display: "grid", gap: 18 }}>
       <div>
         <span className="eyebrow">
-          <Gift size={13} /> Glow Rewards &amp; Visits
+          <Gift size={13} /> Glow Rewards &amp; Requests
         </span>
         <h1 style={{ margin: "4px 0 4px", fontSize: "1.7rem" }}>Rewards &amp; Appointments</h1>
         <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--muted)" }}>
-          Track your studio appointments in real time and view your recorded visits.
+          Track your studio &amp; venue booking requests in real time.
         </p>
       </div>
 
@@ -147,7 +153,7 @@ export default function RewardsAndAppointmentsPage() {
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem", color: "#e8cdd7" }}>
           <span>Completed visits: <strong>{completedCount}</strong></span>
-          <span>Total tracked bookings: <strong>{myBookings.length}</strong></span>
+          <span>Total tracked requests: <strong>{myBookings.length}</strong></span>
         </div>
         {!profile && (
           <Link href="/profile" className="btn btn-gold btn-sm" style={{ marginTop: 4 }}>
@@ -161,7 +167,7 @@ export default function RewardsAndAppointmentsPage() {
         <div className="section-header" style={{ marginBottom: 0 }}>
           <h2>My Appointments</h2>
           <Link href="/book" className="section-link">
-            New booking →
+            New request →
           </Link>
         </div>
 
@@ -171,10 +177,10 @@ export default function RewardsAndAppointmentsPage() {
           <div className="surface-card" style={{ textAlign: "center", padding: 24, display: "grid", gap: 10 }}>
             <CalendarDays size={28} color="var(--wine)" style={{ marginInline: "auto" }} />
             <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--muted)" }}>
-              No appointments linked to this device or account yet.
+              No booking requests linked to this device or account yet.
             </p>
             <Link href="/book" className="btn btn-primary btn-sm" style={{ marginInline: "auto" }}>
-              Book Your Visit
+              Send Booking Request
             </Link>
           </div>
         ) : (
@@ -194,7 +200,7 @@ export default function RewardsAndAppointmentsPage() {
       <section className="surface-card" style={{ display: "grid", gap: 12 }}>
         <div>
           <span className="eyebrow">
-            <Search size={13} /> Track Any Booking
+            <Search size={13} /> Track Any Request
           </span>
           <h3 style={{ margin: "4px 0 4px", fontSize: "1.12rem" }}>Lookup by Reference</h3>
           <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--muted)" }}>
@@ -234,7 +240,7 @@ export default function RewardsAndAppointmentsPage() {
           <div style={{ display: "grid", gap: 8 }}>
             <div className="alert alert-success">
               <CheckCircle2 size={17} style={{ flexShrink: 0 }} />
-              <span>Appointment found! Current status below updates live with Padma&apos;s console.</span>
+              <span>Request found! Current status updates live with Padma&apos;s console.</span>
             </div>
             <BookingCard booking={lookupResult} whatsappNumber={studioSettings.whatsappNumber} />
           </div>

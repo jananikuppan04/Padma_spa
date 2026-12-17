@@ -15,6 +15,8 @@ export type PaymentMethod = "cash" | "upi" | "card" | "bank_transfer" | "razorpa
 
 export type PaymentType = "deposit" | "settlement" | "refund";
 
+export type VenueType = "studio" | "on_location";
+
 export type Service = {
   id: string;
   dbId?: string;
@@ -22,8 +24,11 @@ export type Service = {
   category: string;
   duration: number;
   price: number;
+  priceMin: number;
+  priceMax: number;
   depositPercent: number;
   description: string;
+  image?: string;
   active: boolean;
   featured?: boolean;
 };
@@ -54,7 +59,25 @@ export type StudioSettings = {
   whatsappNumber: string;
   address: string;
   bookingNotice: string;
+  heroImageUrl: string;
   defaultDepositPercent: number;
+};
+
+export type GalleryItem = {
+  id: string;
+  title: string;
+  category: string;
+  caption: string;
+  serviceId: string;
+  image: string;
+  sortOrder: number;
+  active: boolean;
+};
+
+export type SignUpResult = {
+  profile: Profile | null;
+  needsEmailConfirmation: boolean;
+  message: string;
 };
 
 export type Booking = {
@@ -70,6 +93,11 @@ export type Booking = {
   staffName: string;
   date: string;
   time: string;
+  preferredSession: string;
+  programType: string;
+  venueType: VenueType;
+  venueAddress?: string;
+  priceRangeLabel: string;
   duration: number;
   total: number;
   deposit: number;
@@ -87,7 +115,11 @@ export type NewBookingInput = {
   serviceId: string;
   staffId: string;
   date: string;
-  time: string;
+  time?: string;
+  preferredSession: string;
+  programType: string;
+  venueType: VenueType;
+  venueAddress?: string;
   notes?: string;
 };
 
@@ -152,9 +184,12 @@ export type CustomerSummary = {
 export type BridalPackage = {
   name: string;
   price: number;
+  priceMin: number;
+  priceMax: number;
   description: string;
   features: string[];
   serviceCode: string;
+  image: string;
 };
 
 export type DataSourceMode = "supabase" | "local-sync" | "local-browser";

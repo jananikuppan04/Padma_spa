@@ -1,11 +1,13 @@
 "use client";
 
 import {
+  DEFAULT_GALLERY_ITEMS,
   DEFAULT_STUDIO_SETTINGS,
   DEFAULT_WORKING_HOURS,
   services as fallbackServices,
   type Booking,
   type DataSourceMode,
+  type GalleryItem,
   type Profile,
   type Service,
   type StudioSettings,
@@ -24,6 +26,7 @@ import { customerStore } from "@/lib/store";
 
 type CustomerContextValue = {
   services: Service[];
+  galleryItems: GalleryItem[];
   workingHours: WorkingHour[];
   studioSettings: StudioSettings;
   profile: Profile | null;
@@ -46,6 +49,7 @@ const ONBOARDED_KEY = "padma-customer-onboarded-v2";
 
 export function CustomerProvider({ children }: { children: ReactNode }) {
   const [services, setServices] = useState<Service[]>(fallbackServices);
+  const [galleryItems, setGalleryItems] = useState<GalleryItem[]>(DEFAULT_GALLERY_ITEMS);
   const [workingHours, setWorkingHours] = useState<WorkingHour[]>(DEFAULT_WORKING_HOURS);
   const [studioSettings, setStudioSettings] = useState<StudioSettings>(DEFAULT_STUDIO_SETTINGS);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -57,9 +61,10 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [currentMode, svc, hrs, settings, prof, bookings] = await Promise.all([
+      const [currentMode, svc, gal, hrs, settings, prof, bookings] = await Promise.all([
         customerStore.getMode(),
         customerStore.listServices(false).catch(() => fallbackServices),
+        customerStore.listGalleryItems(false).catch(() => DEFAULT_GALLERY_ITEMS),
         customerStore.listWorkingHours().catch(() => DEFAULT_WORKING_HOURS),
         customerStore.getStudioSettings().catch(() => DEFAULT_STUDIO_SETTINGS),
         customerStore.getCurrentProfile().catch(() => null),
@@ -67,6 +72,7 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
       ]);
       setMode(currentMode);
       setServices(svc);
+      setGalleryItems(gal);
       setWorkingHours(hrs);
       setStudioSettings(settings);
       setProfile(prof);
@@ -129,6 +135,7 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
   const value = useMemo<CustomerContextValue>(
     () => ({
       services,
+      galleryItems,
       workingHours,
       studioSettings,
       profile,
@@ -145,6 +152,7 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
     }),
     [
       services,
+      galleryItems,
       workingHours,
       studioSettings,
       profile,

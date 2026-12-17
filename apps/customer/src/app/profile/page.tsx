@@ -2,7 +2,7 @@
 
 import {
   buildWhatsAppUrl,
-  formatInr,
+  formatServicePriceRange,
   formatWorkingHoursSummary,
 } from "@padma/shared";
 import {
@@ -31,6 +31,7 @@ export default function ProfilePage() {
     workingHours,
     replayOnboarding,
     refreshAll,
+    mode,
   } = useCustomerApp();
 
   const [authTab, setAuthTab] = useState<"signin" | "signup">("signin");
@@ -39,6 +40,7 @@ export default function ProfilePage() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [authError, setAuthError] = useState("");
+  const [authSuccess, setAuthSuccess] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
   const [editNameDraft, setEditNameDraft] = useState<string | null>(null);
@@ -59,10 +61,12 @@ export default function ProfilePage() {
   async function handleSignIn(e: FormEvent) {
     e.preventDefault();
     setAuthError("");
+    setAuthSuccess("");
     setAuthBusy(true);
     try {
       const next = await customerStore.signInCustomer(email, password);
       setProfile(next);
+      setAuthSuccess("Signed in successfully!");
       await refreshAll();
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Unable to sign in.");
@@ -74,16 +78,23 @@ export default function ProfilePage() {
   async function handleSignUp(e: FormEvent) {
     e.preventDefault();
     setAuthError("");
+    setAuthSuccess("");
     setAuthBusy(true);
     try {
-      const next = await customerStore.signUpCustomer({
+      const res = await customerStore.signUpCustomer({
         fullName,
         phone,
         email,
         password,
       });
-      setProfile(next);
-      await refreshAll();
+      if (res.needsEmailConfirmation) {
+        setAuthSuccess(res.message);
+        setAuthTab("signin");
+      } else if (res.profile) {
+        setProfile(res.profile);
+        setAuthSuccess(res.message);
+        await refreshAll();
+      }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Unable to create account.");
     } finally {
@@ -116,14 +127,21 @@ export default function ProfilePage() {
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div>
-        <span className="eyebrow">
-          <UserRound size={13} /> Customer Account
-        </span>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <span className="eyebrow">
+            <UserRound size={13} /> Customer Account
+          </span>
+          <span className={`status-pill ${mode === "supabase" ? "status-confirmed" : "status-pending"}`}>
+            {mode === "supabase" ? "Supabase Connected" : "Local Preview"}
+          </span>
+        </div>
         <h1 style={{ margin: "4px 0 4px", fontSize: "1.7rem" }}>My Profile</h1>
         <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--muted)" }}>
           Manage your contact details, saved services and studio info.
         </p>
       </div>
+
+      {authSuccess && <div className="alert alert-success">{authSuccess}</div>}
 
       {/* Authentication or Signed-in Profile */}
       {!profile ? (
@@ -319,7 +337,7 @@ export default function ProfilePage() {
               >
                 <div>
                   <strong style={{ display: "block", fontSize: "0.88rem" }}>{s.name}</strong>
-                  <small style={{ color: "var(--muted)" }}>{s.duration} min · {formatInr(s.price)}</small>
+                  <small style={{ color: "var(--muted)" }}>~{s.duration} min · {formatServicePriceRange(s)}</small>
                 </div>
                 <Link href={`/book?service=${s.id}`} className="btn btn-primary btn-sm">
                   Book

@@ -1,11 +1,13 @@
 "use client";
 
 import {
+  DEFAULT_GALLERY_ITEMS,
   DEFAULT_STUDIO_SETTINGS,
   DEFAULT_WORKING_HOURS,
   type BlockedDate,
   type Booking,
   type DataSourceMode,
+  type GalleryItem,
   type Profile,
   type Service,
   type StudioSettings,
@@ -31,6 +33,7 @@ type OwnerContextValue = {
   bookings: Booking[];
   blockedDates: BlockedDate[];
   services: Service[];
+  galleryItems: GalleryItem[];
   workingHours: WorkingHour[];
   studioSettings: StudioSettings;
   transactions: TransactionRecord[];
@@ -50,6 +53,7 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [blockedDates, setBlockedDates] = useState<BlockedDate[]>([]);
   const [services, setServices] = useState<Service[]>([]);
+  const [galleryItems, setGalleryItems] = useState<GalleryItem[]>(DEFAULT_GALLERY_ITEMS);
   const [workingHours, setWorkingHours] = useState<WorkingHour[]>(DEFAULT_WORKING_HOURS);
   const [studioSettings, setStudioSettings] = useState<StudioSettings>(DEFAULT_STUDIO_SETTINGS);
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
@@ -75,22 +79,24 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const [bRows, blkRows, svcRows, hrRows, settings, txRows] = await Promise.all([
+      const [bRows, blkRows, svcRows, galRows, hrRows, settings, txRows] = await Promise.all([
         ownerStore.listAllBookings().catch(() => []),
         ownerStore.listBlockedDates().catch(() => []),
         ownerStore.listServices(true).catch(() => []),
+        ownerStore.listGalleryItems(true).catch(() => DEFAULT_GALLERY_ITEMS),
         ownerStore.listWorkingHours().catch(() => DEFAULT_WORKING_HOURS),
         ownerStore.getStudioSettings().catch(() => DEFAULT_STUDIO_SETTINGS),
         ownerStore.listTransactions().catch(() => []),
       ]);
 
       if (prevBookingCountRef.current !== null && bRows.length > prevBookingCountRef.current) {
-        const latest = bRows[bRows.length - 1];
-        const msg = `New booking ${latest?.reference ?? ""}: ${latest?.customerName ?? "Customer"} (${latest?.serviceName ?? "Service"})`;
+        const latest = bRows[0] ?? bRows[bRows.length - 1];
+        const venueTag = latest?.venueType === "on_location" ? "On-Location / Venue" : "Studio Visit";
+        const msg = `New request ${latest?.reference ?? ""}: ${latest?.customerName ?? "Customer"} · ${latest?.serviceName ?? "Service"} (${venueTag})`;
         setToastMessage(msg);
         if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
           try {
-            new Notification("Padma Spa Owner", { body: msg });
+            new Notification("Padma Spa Owner — New Request", { body: msg });
           } catch {
             // ignore notification errors
           }
@@ -101,6 +107,7 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       setBookings(bRows);
       setBlockedDates(blkRows);
       setServices(svcRows);
+      setGalleryItems(galRows);
       setWorkingHours(hrRows);
       setStudioSettings(settings);
       setTransactions(txRows);
@@ -135,6 +142,7 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       bookings,
       blockedDates,
       services,
+      galleryItems,
       workingHours,
       studioSettings,
       transactions,
@@ -151,6 +159,7 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       bookings,
       blockedDates,
       services,
+      galleryItems,
       workingHours,
       studioSettings,
       transactions,

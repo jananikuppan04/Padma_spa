@@ -83,6 +83,11 @@ export default function OwnerLoginPage() {
           <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--muted)", lineHeight: 1.5 }}>
             Sign in with your authorized Padma Spa owner account to manage appointments, calendar blocks, services and revenue.
           </p>
+          <div style={{ marginTop: 8 }}>
+            <span className={`status-pill ${isLiveSupabase ? "status-confirmed" : "status-pending"}`}>
+              {isLiveSupabase ? "Supabase Auth Connected" : "Local Preview Mode"}
+            </span>
+          </div>
         </div>
 
         <form onSubmit={handleLogin} style={{ display: "grid", gap: 12 }}>

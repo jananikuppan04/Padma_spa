@@ -2,27 +2,29 @@
 
 import {
   buildWhatsAppUrl,
-  formatInr,
-  getAvailableSlotsForDate,
+  formatServicePriceRange,
+  getCategoryImage,
   getTodayIndiaDate,
+  PREFERRED_SESSIONS,
+  PROGRAM_TYPES,
   SINGLE_ARTIST_ID,
-  staff,
   type BlockedDate,
   type Booking,
-  type BusySlot,
+  type VenueType,
   validateBookingInput,
 } from "@padma/shared";
 import {
   AlertCircle,
+  BellRing,
+  Building2,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock3,
-  LockKeyhole,
+  MapPin,
   MessageCircle,
   Sparkles,
-  UserRound,
+  Store,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -32,18 +34,21 @@ import { useCustomerApp } from "@/components/customer-context";
 import { ServiceCardSkeleton } from "@/components/skeleton-cards";
 import { customerStore } from "@/lib/store";
 
-const STEP_LABELS = ["Service", "Artist", "Date & Time", "Details", "Confirm"];
+const STEP_LABELS = ["Service", "Program & Place", "Details", "Notify Padma"];
 
 function BookingFlowContent() {
   const params = useSearchParams();
   const initialService = params.get("service");
-  const { services, workingHours, studioSettings, profile, refreshAll } = useCustomerApp();
+  const { services, studioSettings, profile, refreshAll } = useCustomerApp();
 
   const [step, setStep] = useState(1);
   const [selectedServiceId, setSelectedServiceId] = useState<string>(initialService ?? "");
   const [categoryFilter, setCategoryFilter] = useState("All");
+  const [programType, setProgramType] = useState<string>(PROGRAM_TYPES[0]);
+  const [venueType, setVenueType] = useState<VenueType>("studio");
+  const [venueAddress, setVenueAddress] = useState("");
   const [date, setDate] = useState("");
-  const [time, setTime] = useState("");
+  const [preferredSession, setPreferredSession] = useState<string>(PREFERRED_SESSIONS[1]);
   const [customerNameDraft, setCustomerNameDraft] = useState<string | null>(null);
   const [phoneDraft, setPhoneDraft] = useState<string | null>(null);
   const [emailDraft, setEmailDraft] = useState<string | null>(null);
@@ -53,62 +58,43 @@ function BookingFlowContent() {
   const phone = phoneDraft ?? profile?.phone ?? "";
   const email = emailDraft ?? profile?.email ?? "";
 
-  const [busySlots, setBusySlots] = useState<BusySlot[]>([]);
   const [blockedDates, setBlockedDates] = useState<BlockedDate[]>([]);
-  const [loadingAvailability, setLoadingAvailability] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState<Booking | null>(null);
 
-  const loadAvailability = useCallback(async () => {
+  const loadBlocked = useCallback(async () => {
     try {
-      const [busy, blocked] = await Promise.all([
-        customerStore.listBusySlots(),
-        customerStore.listBlockedDates(),
-      ]);
-      setBusySlots(busy);
+      const blocked = await customerStore.listBlockedDates();
       setBlockedDates(blocked);
     } catch {
       // ignore transient errors
-    } finally {
-      setLoadingAvailability(false);
     }
   }, []);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
-      void loadAvailability();
+      void loadBlocked();
     }, 0);
     const unsub = customerStore.subscribeToUpdates(() => {
-      void loadAvailability();
+      void loadBlocked();
     });
     return () => {
       window.clearTimeout(t);
       unsub();
     };
-  }, [loadAvailability]);
+  }, [loadBlocked]);
 
   const activeService = useMemo(
     () => services.find((s) => s.id === selectedServiceId) ?? services[0],
     [services, selectedServiceId],
   );
 
-  const artist = staff[0];
   const minDate = getTodayIndiaDate();
-
-  const availability = useMemo(() => {
-    if (!date || !activeService) return { slots: [] as string[] };
-    return getAvailableSlotsForDate({
-      date,
-      duration: activeService.duration,
-      staffId: SINGLE_ARTIST_ID,
-      busySlots,
-      blockedDates,
-      workingHours,
-    });
-  }, [date, activeService, busySlots, blockedDates, workingHours]);
-
-  const effectiveTime = availability.slots.includes(time) ? time : "";
+  const blockedDay = useMemo(
+    () => (date ? blockedDates.find((b) => b.date === date) : undefined),
+    [blockedDates, date],
+  );
 
   const categories = useMemo(
     () => ["All", ...Array.from(new Set(services.map((s) => s.category)))],
@@ -116,22 +102,49 @@ function BookingFlowContent() {
   );
 
   const visibleServices = useMemo(
-    () =>
-      services.filter(
-        (s) => categoryFilter === "All" || s.category === categoryFilter,
-      ),
+    () => services.filter((s) => categoryFilter === "All" || s.category === categoryFilter),
     [services, categoryFilter],
   );
 
-  const deposit = activeService
-    ? Math.round((activeService.price * activeService.depositPercent) / 100)
-    : 0;
+  const priceRangeText = activeService ? formatServicePriceRange(activeService) : "";
+
+  const directWhatsAppHref = useMemo(() => {
+    const venueLabel =
+      venueType === "on_location"
+        ? `On-Location / Venue / Mall (${venueAddress.trim() || "To be shared"})`
+        : "Straight at Padma Spa Studio";
+    const msg = [
+      `Hello Padma Spa! I would like to book / enquire:`,
+      activeService ? `• Service: ${activeService.name} (${priceRangeText})` : "",
+      `• Program: ${programType}`,
+      `• Location Comfort: ${venueLabel}`,
+      date ? `• Preferred Date: ${date} (${preferredSession})` : "",
+      customerName ? `• Name: ${customerName}` : "",
+      notes ? `• Notes: ${notes}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return buildWhatsAppUrl(studioSettings.whatsappNumber, msg);
+  }, [
+    activeService,
+    customerName,
+    date,
+    notes,
+    preferredSession,
+    priceRangeText,
+    programType,
+    studioSettings.whatsappNumber,
+    venueAddress,
+    venueType,
+  ]);
 
   const canContinue =
-    (step === 1 && Boolean(activeService)) ||
-    (step === 2 && Boolean(artist)) ||
-    (step === 3 && Boolean(date && effectiveTime) && !availability.blockedReason && !availability.isClosed) ||
-    (step === 4 &&
+    (step === 1 && Boolean(activeService && programType)) ||
+    (step === 2 &&
+      Boolean(date) &&
+      !blockedDay &&
+      (venueType === "studio" || venueAddress.trim().length >= 3)) ||
+    (step === 3 &&
       validateBookingInput({
         customerName,
         phone,
@@ -139,10 +152,13 @@ function BookingFlowContent() {
         serviceId: activeService?.id ?? "",
         staffId: SINGLE_ARTIST_ID,
         date: date || minDate,
-        time: effectiveTime || "09:00 AM",
+        preferredSession,
+        programType,
+        venueType,
+        venueAddress,
       }).valid);
 
-  async function handleConfirmBooking() {
+  async function handleSendRequest() {
     if (!activeService) return;
     setError("");
     const payload = {
@@ -152,12 +168,15 @@ function BookingFlowContent() {
       serviceId: activeService.id,
       staffId: SINGLE_ARTIST_ID,
       date,
-      time: effectiveTime,
+      preferredSession,
+      programType,
+      venueType,
+      venueAddress: venueType === "on_location" ? venueAddress : "",
       notes,
     };
     const check = validateBookingInput(payload);
     if (!check.valid) {
-      setError(check.error || "Please verify your details.");
+      setError(check.error || "Please verify your booking details.");
       return;
     }
 
@@ -165,10 +184,9 @@ function BookingFlowContent() {
     try {
       const created = await customerStore.createBooking(payload);
       setConfirmed(created);
-      await Promise.all([loadAvailability(), refreshAll()]);
+      await refreshAll();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to reserve this slot.");
-      await loadAvailability();
+      setError(cause instanceof Error ? cause.message : "Unable to send booking request.");
     } finally {
       setSubmitting(false);
     }
@@ -181,7 +199,7 @@ function BookingFlowContent() {
   if (confirmed) {
     const waConfirmHref = buildWhatsAppUrl(
       studioSettings.whatsappNumber,
-      `Hello Padma Spa, I have requested an appointment.\nRef: ${confirmed.reference}\nService: ${confirmed.serviceName}\nDate: ${confirmed.date} at ${confirmed.time}\nName: ${confirmed.customerName}`,
+      `Hello Padma Spa, I sent a booking request.\nRef: ${confirmed.reference}\nService: ${confirmed.serviceName} (${confirmed.priceRangeLabel})\nProgram: ${confirmed.programType}\nVenue: ${confirmed.venueType === "on_location" ? confirmed.venueAddress : "Padma Spa Studio"}\nDate: ${confirmed.date} (${confirmed.preferredSession})`,
     );
 
     return (
@@ -201,12 +219,12 @@ function BookingFlowContent() {
           <Check size={30} />
         </div>
         <div>
-          <span className="eyebrow">Booking Received · Slot Held</span>
+          <span className="eyebrow">Request Sent to Padma</span>
           <h1 style={{ margin: "6px 0", fontSize: "1.55rem" }}>
             Thank you, {confirmed.customerName}.
           </h1>
           <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--muted)" }}>
-            Your time slot with Padma is reserved and sent directly to Padma Spa Owner console.
+            Your booking details have been sent to Padma Spa Owner Console. Padma will confirm your program timing and final quote shortly.
           </p>
         </div>
 
@@ -218,7 +236,7 @@ function BookingFlowContent() {
             display: "grid",
             gap: 8,
             textAlign: "left",
-            fontSize: "0.86rem",
+            fontSize: "0.85rem",
           }}
         >
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
@@ -236,32 +254,33 @@ function BookingFlowContent() {
             <strong>{confirmed.serviceName}</strong>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-            <span style={{ color: "var(--muted)" }}>Date &amp; Time</span>
-            <strong>{confirmed.date} · {confirmed.time}</strong>
+            <span style={{ color: "var(--muted)" }}>Est. Price Range</span>
+            <strong style={{ color: "var(--burgundy)" }}>{confirmed.priceRangeLabel}</strong>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-            <span style={{ color: "var(--muted)" }}>Service Fee</span>
-            <strong>{formatInr(confirmed.total)}</strong>
+            <span style={{ color: "var(--muted)" }}>Program</span>
+            <strong>{confirmed.programType}</strong>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-            <span style={{ color: "var(--muted)" }}>Est. Studio Deposit</span>
-            <strong>{formatInr(confirmed.deposit)} (pay at studio)</strong>
+            <span style={{ color: "var(--muted)" }}>Location</span>
+            <strong>
+              {confirmed.venueType === "on_location"
+                ? `On-Location (${confirmed.venueAddress})`
+                : "Padma Spa Studio"}
+            </strong>
           </div>
-        </div>
-
-        <div className="alert alert-info" style={{ textAlign: "left" }}>
-          <LockKeyhole size={18} style={{ flexShrink: 0 }} />
-          <span>
-            No online payment was charged. You can track live status updates in Rewards &amp; Appointments.
-          </span>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+            <span style={{ color: "var(--muted)" }}>Date &amp; Session</span>
+            <strong>{confirmed.date} · {confirmed.preferredSession}</strong>
+          </div>
         </div>
 
         <div style={{ display: "grid", gap: 8 }}>
-          <a href={waConfirmHref} target="_blank" rel="noreferrer" className="btn btn-primary btn-full">
-            <MessageCircle size={18} /> Share Reference on WhatsApp
+          <a href={waConfirmHref} target="_blank" rel="noreferrer" className="btn btn-whatsapp btn-full">
+            <MessageCircle size={18} /> Straight Contact on WhatsApp
           </a>
           <Link href="/rewards" className="btn btn-outline btn-full">
-            View My Appointments &amp; Status
+            Track Request Status
           </Link>
         </div>
       </div>
@@ -269,18 +288,50 @@ function BookingFlowContent() {
   }
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div style={{ display: "grid", gap: 14 }}>
       <div>
         <span className="eyebrow">
-          <Sparkles size={13} /> 5-Step Reservation
+          <Sparkles size={13} /> Program &amp; Venue Booking
         </span>
-        <h1 style={{ margin: "4px 0 4px", fontSize: "1.7rem" }}>Book Appointment</h1>
+        <h1 style={{ margin: "4px 0 4px", fontSize: "1.7rem" }}>Book With Padma</h1>
         <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--muted)" }}>
-          Real-time slots personally handled by Padma.
+          Share your program, choose whether you prefer visiting our studio or booking at a mall/hall/venue, and notify Padma directly.
         </p>
       </div>
 
-      {/* 5-step indicator */}
+      {/* One-Click Straight WhatsApp Option Always Visible on Booking Page */}
+      <div
+        className="surface-card"
+        style={{
+          background: "linear-gradient(135deg, #eefaf3, #fffdf9)",
+          borderColor: "rgba(31, 138, 91, 0.3)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+          padding: "12px 14px",
+        }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <strong style={{ display: "block", fontSize: "0.88rem", color: "#14532d" }}>
+            Prefer quick chat?
+          </strong>
+          <span style={{ fontSize: "0.75rem", color: "#3f6251" }}>
+            Contact Padma straight on WhatsApp in one click with your details.
+          </span>
+        </div>
+        <a
+          href={directWhatsAppHref}
+          target="_blank"
+          rel="noreferrer"
+          className="btn btn-whatsapp btn-sm"
+          style={{ flexShrink: 0 }}
+        >
+          <MessageCircle size={16} /> WhatsApp
+        </a>
+      </div>
+
+      {/* 4-step indicator */}
       <div className="stepper-bar" aria-label="Booking steps">
         {STEP_LABELS.map((label, idx) => {
           const num = idx + 1;
@@ -300,11 +351,27 @@ function BookingFlowContent() {
 
       <div className="surface-card" style={{ display: "grid", gap: 16 }}>
         {step === 1 && (
-          <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ display: "grid", gap: 14 }}>
             <div>
-              <span className="eyebrow">Step 1 of 5</span>
-              <h2 style={{ margin: "4px 0 0", fontSize: "1.28rem" }}>Choose a Service</h2>
+              <span className="eyebrow">Step 1 of 4</span>
+              <h2 style={{ margin: "4px 0 0", fontSize: "1.25rem" }}>Select Service &amp; Program</h2>
             </div>
+
+            <div className="field">
+              <label htmlFor="program-select">Program / Occasion</label>
+              <select
+                id="program-select"
+                value={programType}
+                onChange={(e) => setProgramType(e.target.value)}
+              >
+                {PROGRAM_TYPES.map((prog) => (
+                  <option key={prog} value={prog}>
+                    {prog}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="chips-scroll">
               {categories.map((cat) => (
                 <button
@@ -317,42 +384,43 @@ function BookingFlowContent() {
                 </button>
               ))}
             </div>
-            <div style={{ display: "grid", gap: 8, maxHeight: 360, overflowY: "auto", paddingRight: 2 }}>
+
+            <div style={{ display: "grid", gap: 8, maxHeight: 330, overflowY: "auto", paddingRight: 2 }}>
               {visibleServices.map((s) => {
                 const selected = s.id === activeService.id;
+                const imgSrc = s.image || getCategoryImage(s.category);
                 return (
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedServiceId(s.id);
-                      setTime("");
-                    }}
+                    onClick={() => setSelectedServiceId(s.id)}
                     style={{
                       width: "100%",
-                      minHeight: 62,
-                      padding: "12px 14px",
+                      minHeight: 68,
+                      padding: "10px 12px",
                       borderRadius: 16,
                       border: selected ? "2px solid var(--burgundy)" : "1px solid var(--line)",
                       background: selected ? "var(--blush)" : "#fff",
                       display: "flex",
-                      justifyContent: "space-between",
                       alignItems: "center",
                       gap: 10,
                       textAlign: "left",
                       cursor: "pointer",
                     }}
                   >
-                    <div>
-                      <strong style={{ display: "block", fontSize: "0.94rem", color: "var(--burgundy-deep)" }}>
+                    <div style={{ position: "relative", width: 50, height: 50, borderRadius: 12, overflow: "hidden", flexShrink: 0 }}>
+                      <Image src={imgSrc} alt={s.name} fill sizes="50px" style={{ objectFit: "cover" }} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <strong style={{ display: "block", fontSize: "0.92rem", color: "var(--burgundy-deep)" }}>
                         {s.name}
                       </strong>
-                      <small style={{ color: "var(--muted)", fontSize: "0.76rem" }}>
-                        {s.category} · {s.duration} min
+                      <small style={{ color: "var(--muted)", fontSize: "0.74rem" }}>
+                        {s.category} · ~{s.duration} min
                       </small>
                     </div>
-                    <strong style={{ color: "var(--burgundy)", whiteSpace: "nowrap" }}>
-                      {formatInr(s.price)}
+                    <strong style={{ color: "var(--burgundy)", fontSize: "0.82rem", whiteSpace: "nowrap" }}>
+                      {formatServicePriceRange(s)}
                     </strong>
                   </button>
                 );
@@ -362,130 +430,105 @@ function BookingFlowContent() {
         )}
 
         {step === 2 && (
-          <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ display: "grid", gap: 14 }}>
             <div>
-              <span className="eyebrow">Step 2 of 5</span>
-              <h2 style={{ margin: "4px 0 6px", fontSize: "1.28rem" }}>Your Dedicated Artist</h2>
-              <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--muted)" }}>
-                Padma Spa operates as a single-artist studio so you always receive Padma&apos;s personal attention.
+              <span className="eyebrow">Step 2 of 4</span>
+              <h2 style={{ margin: "4px 0 4px", fontSize: "1.25rem" }}>Where Are You Comfortable?</h2>
+              <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
+                Choose whether you want to come straight to Padma Spa or have Padma join at your mall, marriage hall, or home venue.
               </p>
             </div>
-            <div
-              style={{
-                padding: 14,
-                borderRadius: 18,
-                border: "2px solid var(--burgundy)",
-                background: "var(--blush)",
-                display: "flex",
-                alignItems: "center",
-                gap: 12,
-              }}
-            >
-              <div
-                style={{
-                  width: 64,
-                  height: 64,
-                  borderRadius: "50%",
-                  overflow: "hidden",
-                  position: "relative",
-                  border: "2px solid var(--gold)",
-                  flexShrink: 0,
-                }}
+
+            <div className="venue-grid" role="radiogroup" aria-label="Service location preference">
+              <button
+                type="button"
+                className={`venue-card ${venueType === "studio" ? "active" : ""}`}
+                onClick={() => setVenueType("studio")}
               >
-                <Image src="/images/padma-bride.png" alt="Padma" fill sizes="64px" style={{ objectFit: "cover" }} />
-              </div>
-              <div style={{ flex: 1 }}>
-                <strong style={{ display: "block", fontSize: "1.05rem", color: "var(--burgundy-deep)" }}>
-                  {artist.name}
-                </strong>
-                <span style={{ display: "block", fontSize: "0.8rem", color: "var(--muted)" }}>
-                  {artist.role}
+                <span className="venue-icon">
+                  <Store size={20} />
                 </span>
-                <span style={{ display: "inline-block", marginTop: 4, fontSize: "0.72rem", fontWeight: 700, color: "var(--success)" }}>
-                  Selected for {activeService.name} ({activeService.duration} min)
+                <div>
+                  <strong style={{ display: "block", fontSize: "0.92rem", color: "var(--burgundy-deep)" }}>
+                    Straight to Padma Spa
+                  </strong>
+                  <small style={{ color: "var(--muted)", fontSize: "0.75rem", lineHeight: 1.4 }}>
+                    Visit our calm studio at Puthupalayam, Kanchipuram.
+                  </small>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`venue-card ${venueType === "on_location" ? "active" : ""}`}
+                onClick={() => setVenueType("on_location")}
+              >
+                <span className="venue-icon">
+                  <Building2 size={20} />
                 </span>
+                <div>
+                  <strong style={{ display: "block", fontSize: "0.92rem", color: "var(--burgundy-deep)" }}>
+                    At Mall / Hall / Venue
+                  </strong>
+                  <small style={{ color: "var(--muted)", fontSize: "0.75rem", lineHeight: 1.4 }}>
+                    Comfortable on-location service at your hall, mall or home.
+                  </small>
+                </div>
+              </button>
+            </div>
+
+            {venueType === "on_location" && (
+              <div className="field">
+                <label htmlFor="venue-address">Mall / Marriage Hall / Venue Location *</label>
+                <input
+                  id="venue-address"
+                  value={venueAddress}
+                  onChange={(e) => setVenueAddress(e.target.value)}
+                  placeholder="Enter hall name, mall, or home area in Kanchipuram..."
+                />
               </div>
-              <Check size={20} color="var(--success)" />
+            )}
+
+            <div className="field">
+              <label htmlFor="booking-date">Preferred Program Date *</label>
+              <input
+                id="booking-date"
+                type="date"
+                min={minDate}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </div>
+
+            {blockedDay && (
+              <div className="alert alert-error">
+                <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                <span>Padma Spa is unavailable on {date}: {blockedDay.reason}. Please choose another date.</span>
+              </div>
+            )}
+
+            <div className="field">
+              <label htmlFor="preferred-session">Preferred Timing / Session</label>
+              <select
+                id="preferred-session"
+                value={preferredSession}
+                onChange={(e) => setPreferredSession(e.target.value)}
+              >
+                {PREFERRED_SESSIONS.map((sess) => (
+                  <option key={sess} value={sess}>
+                    {sess}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         )}
 
         {step === 3 && (
-          <div style={{ display: "grid", gap: 14 }}>
-            <div>
-              <span className="eyebrow">Step 3 of 5</span>
-              <h2 style={{ margin: "4px 0 4px", fontSize: "1.28rem" }}>Select Date &amp; Time</h2>
-              <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
-                Duration: <strong>{activeService.duration} min</strong>. Overlapping times are hidden automatically.
-              </p>
-            </div>
-
-            <div className="field">
-              <label htmlFor="customer-booking-date">Appointment Date</label>
-              <input
-                id="customer-booking-date"
-                type="date"
-                min={minDate}
-                value={date}
-                onChange={(e) => {
-                  setDate(e.target.value);
-                  setTime("");
-                }}
-              />
-            </div>
-
-            {date && loadingAvailability && (
-              <div className="skeleton" style={{ height: 96, width: "100%" }} />
-            )}
-
-            {date && !loadingAvailability && availability.blockedReason && (
-              <div className="alert alert-error">
-                <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                <span>Studio unavailable on {date}: {availability.blockedReason}. Please choose another date.</span>
-              </div>
-            )}
-
-            {date && !loadingAvailability && availability.isClosed && (
-              <div className="alert alert-error">
-                <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                <span>The studio is closed on this day of the week. Please choose another date.</span>
-              </div>
-            )}
-
-            {date && !loadingAvailability && !availability.blockedReason && !availability.isClosed && (
-              <div style={{ display: "grid", gap: 8 }}>
-                <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--burgundy)" }}>
-                  Available Slots ({availability.slots.length})
-                </span>
-                {availability.slots.length === 0 ? (
-                  <div className="alert alert-info">
-                    <Clock3 size={18} style={{ flexShrink: 0 }} />
-                    <span>No open slots left on {date} for a {activeService.duration}-minute service. Please select another date.</span>
-                  </div>
-                ) : (
-                  <div className="slot-grid">
-                    {availability.slots.map((slot) => (
-                      <button
-                        key={slot}
-                        type="button"
-                        className={`slot-btn ${effectiveTime === slot ? "active" : ""}`}
-                        onClick={() => setTime(slot)}
-                      >
-                        {slot}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {step === 4 && (
           <div style={{ display: "grid", gap: 12 }}>
             <div>
-              <span className="eyebrow">Step 4 of 5</span>
-              <h2 style={{ margin: "4px 0 4px", fontSize: "1.28rem" }}>Your Contact Details</h2>
+              <span className="eyebrow">Step 3 of 4</span>
+              <h2 style={{ margin: "4px 0 4px", fontSize: "1.25rem" }}>Your Contact Details</h2>
             </div>
             <div className="field">
               <label htmlFor="cust-name">Full Name *</label>
@@ -520,63 +563,59 @@ function BookingFlowContent() {
               />
             </div>
             <div className="field">
-              <label htmlFor="cust-notes">Saree / Event / Style Notes (Optional)</label>
+              <label htmlFor="cust-notes">Program / Saree / Style Notes (Optional)</label>
               <textarea
                 id="cust-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Muhurtham timing, saree colour, hair preference or skin sensitivity..."
+                placeholder="Event timing, saree colour, bridal trial request, or special preferences..."
               />
             </div>
           </div>
         )}
 
-        {step === 5 && (
+        {step === 4 && (
           <div style={{ display: "grid", gap: 12 }}>
             <div>
-              <span className="eyebrow">Step 5 of 5</span>
-              <h2 style={{ margin: "4px 0 4px", fontSize: "1.28rem" }}>Review &amp; Confirm</h2>
+              <span className="eyebrow">Step 4 of 4</span>
+              <h2 style={{ margin: "4px 0 4px", fontSize: "1.25rem" }}>Review &amp; Notify Padma</h2>
             </div>
 
-            <div style={{ background: "var(--blush)", borderRadius: 16, padding: 14, display: "grid", gap: 8, fontSize: "0.86rem" }}>
+            <div style={{ background: "var(--blush)", borderRadius: 16, padding: 14, display: "grid", gap: 8, fontSize: "0.85rem" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <Sparkles size={15} /> Service
-                </span>
+                <span style={{ color: "var(--muted)" }}>Service</span>
                 <strong>{activeService.name}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <UserRound size={15} /> Artist
-                </span>
-                <strong>{artist.name}</strong>
+                <span style={{ color: "var(--muted)" }}>Program</span>
+                <strong>{programType}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <CalendarDays size={15} /> Date &amp; Time
+                <span style={{ color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <MapPin size={14} /> Venue Comfort
                 </span>
-                <strong>{date} · {effectiveTime}</strong>
+                <strong>
+                  {venueType === "on_location"
+                    ? `Venue / Mall / Hall (${venueAddress})`
+                    : "Straight at Padma Spa Studio"}
+                </strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <Clock3 size={15} /> Duration
+                <span style={{ color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <CalendarDays size={14} /> Date &amp; Session
                 </span>
-                <strong>{activeService.duration} min</strong>
+                <strong>{date} · {preferredSession}</strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <span style={{ color: "var(--muted)" }}>Service Total</span>
-                <strong style={{ color: "var(--burgundy)", fontSize: "1rem" }}>{formatInr(activeService.price)}</strong>
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ color: "var(--muted)" }}>Estimated {activeService.depositPercent}% Deposit</span>
-                <strong>{formatInr(deposit)}</strong>
+                <span style={{ color: "var(--muted)" }}>Approx. Price Range</span>
+                <strong style={{ color: "var(--burgundy)", fontSize: "0.98rem" }}>{priceRangeText}</strong>
               </div>
             </div>
 
             <div className="alert alert-info">
-              <LockKeyhole size={17} style={{ flexShrink: 0 }} />
+              <BellRing size={17} style={{ flexShrink: 0 }} />
               <span>
-                Your slot locks immediately upon confirmation. Payments are collected directly at the studio or via confirmed WhatsApp arrangement.
+                Sending this notifies the Padma Spa Owner App immediately. Exact pricing &amp; timing are finalized directly with Padma.
               </span>
             </div>
           </div>
@@ -602,7 +641,7 @@ function BookingFlowContent() {
             <ChevronLeft size={17} /> Back
           </button>
 
-          {step < 5 ? (
+          {step < 4 ? (
             <button
               type="button"
               className="btn btn-primary btn-full"
@@ -619,26 +658,26 @@ function BookingFlowContent() {
               type="button"
               className="btn btn-primary btn-full"
               disabled={submitting}
-              onClick={handleConfirmBooking}
+              onClick={handleSendRequest}
             >
-              {submitting ? "Reserving Slot..." : "Confirm Appointment"}
+              <BellRing size={17} /> {submitting ? "Notifying Padma..." : "Send Booking Request"}
             </button>
           )}
         </div>
       </div>
 
-      {/* Live Selection Summary Strip */}
+      {/* Live Selection Summary Strip (Price Range Only) */}
       <div className="surface-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "12px 14px" }}>
         <div>
           <strong style={{ display: "block", fontSize: "0.88rem", color: "var(--burgundy-deep)" }}>
             {activeService.name}
           </strong>
           <small style={{ color: "var(--muted)", fontSize: "0.74rem" }}>
-            {activeService.duration} min · {date ? `${date}${effectiveTime ? ` · ${effectiveTime}` : ""}` : "Select date & time"}
+            {programType} · {venueType === "on_location" ? "At Mall / Hall / Venue" : "At Padma Spa"}
           </small>
         </div>
-        <strong style={{ fontFamily: "Georgia, serif", fontSize: "1.12rem", color: "var(--burgundy)" }}>
-          {formatInr(activeService.price)}
+        <strong style={{ fontFamily: "Georgia, serif", fontSize: "0.95rem", color: "var(--burgundy)", whiteSpace: "nowrap" }}>
+          {priceRangeText}
         </strong>
       </div>
     </div>

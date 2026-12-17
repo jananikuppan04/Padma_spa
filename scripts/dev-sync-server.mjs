@@ -13,8 +13,11 @@ const defaultState = {
       category: "Makeup",
       duration: 150,
       price: 8500,
+      priceMin: 7500,
+      priceMax: 10500,
       depositPercent: 30,
       description: "HD bridal makeup, saree draping, hair styling and finishing touches.",
+      image: "/images/categories/makeup.jpg",
       active: true,
       featured: true,
     },
@@ -24,8 +27,11 @@ const defaultState = {
       category: "Makeup",
       duration: 90,
       price: 2500,
+      priceMin: 2000,
+      priceMax: 3000,
       depositPercent: 30,
       description: "A consultation and complete trial to finalize your wedding-day look.",
+      image: "/images/categories/makeup.jpg",
       active: true,
       featured: true,
     },
@@ -35,8 +41,11 @@ const defaultState = {
       category: "Makeup",
       duration: 75,
       price: 3500,
+      priceMin: 3000,
+      priceMax: 4500,
       depositPercent: 30,
       description: "Camera-ready makeup tailored to your outfit, event and personal style.",
+      image: "/images/categories/makeup.jpg",
       active: true,
     },
     {
@@ -45,8 +54,11 @@ const defaultState = {
       category: "Hair",
       duration: 60,
       price: 1800,
+      priceMin: 1500,
+      priceMax: 2500,
       depositPercent: 30,
       description: "Contemporary, traditional and occasion hairstyles with secure finishing.",
+      image: "/images/categories/hair.jpg",
       active: true,
       featured: true,
     },
@@ -56,8 +68,11 @@ const defaultState = {
       category: "Aari Work",
       duration: 60,
       price: 3000,
+      priceMin: 2500,
+      priceMax: 5000,
       depositPercent: 30,
       description: "Handmade Aari embroidery consultation and design planning.",
+      image: "/images/categories/aari.jpg",
       active: true,
     },
     {
@@ -66,8 +81,11 @@ const defaultState = {
       category: "Skin",
       duration: 60,
       price: 2499,
+      priceMin: 2000,
+      priceMax: 3000,
       depositPercent: 30,
       description: "A brightening and hydrating facial for smooth, celebration-ready skin.",
+      image: "/images/categories/skin.jpg",
       active: true,
     },
     {
@@ -76,8 +94,11 @@ const defaultState = {
       category: "Hair",
       duration: 75,
       price: 1999,
+      priceMin: 1800,
+      priceMax: 2500,
       depositPercent: 30,
       description: "Scalp care, deep conditioning and a relaxing finish for healthier hair.",
+      image: "/images/categories/hair.jpg",
       active: true,
     },
     {
@@ -86,8 +107,11 @@ const defaultState = {
       category: "Parlour",
       duration: 120,
       price: 2999,
+      priceMin: 2500,
+      priceMax: 3800,
       depositPercent: 30,
       description: "Threading, waxing, manicure, pedicure and essential grooming in one visit.",
+      image: "/images/categories/parlour.jpg",
       active: true,
     },
   ],
@@ -107,9 +131,72 @@ const defaultState = {
     phone: "+91 95431 02039",
     whatsappNumber: "919543102039",
     address: "47, Puthupalayam, Playerpalayam, Kanchipuram, Tamil Nadu 631501",
-    bookingNotice: "Bridal bookings are open — reserve your date early",
+    bookingNotice: "Bridal & celebration inquiries open — share your program details",
+    heroImageUrl: "/images/padma-bride.png",
     defaultDepositPercent: 30,
   },
+  galleryItems: [
+    {
+      id: "kanchipuram-bridal",
+      title: "Signature Kanchipuram Bride",
+      category: "Makeup",
+      caption: "Luminous bridal finish paired with classic temple jewellery & jasmine.",
+      serviceId: "bridal-signature",
+      image: "/images/padma-bride.png",
+      sortOrder: 1,
+      active: true,
+    },
+    {
+      id: "traditional-hair",
+      title: "Traditional Bridal Jadai & Hair",
+      category: "Hair",
+      caption: "Secure floral hair styling crafted for long muhurtham ceremonies.",
+      serviceId: "hair-styling",
+      image: "/images/categories/hair.jpg",
+      sortOrder: 2,
+      active: true,
+    },
+    {
+      id: "aari-embroidery",
+      title: "Custom Aari Blouse Craft",
+      category: "Aari Work",
+      caption: "Hand-embroidered zari, beads and custom silk blouse planning.",
+      serviceId: "aari-blouse",
+      image: "/images/categories/aari.jpg",
+      sortOrder: 3,
+      active: true,
+    },
+    {
+      id: "bridal-trial-session",
+      title: "Bridal Look Trial & Consultation",
+      category: "Makeup",
+      caption: "Shade matching and draping preview ahead of the wedding day.",
+      serviceId: "bridal-trial",
+      image: "/images/categories/makeup.jpg",
+      sortOrder: 4,
+      active: true,
+    },
+    {
+      id: "pre-bridal-glow",
+      title: "Pre-Bridal Skin & Glow Ritual",
+      category: "Skin",
+      caption: "Calm skin prep and brightening facial rituals ahead of celebrations.",
+      serviceId: "glow-facial",
+      image: "/images/categories/skin.jpg",
+      sortOrder: 5,
+      active: true,
+    },
+    {
+      id: "complete-parlour-care",
+      title: "Complete Parlour Care",
+      category: "Parlour",
+      caption: "Relaxing full-service grooming and beauty rituals under one roof.",
+      serviceId: "full-parlour",
+      image: "/images/categories/parlour.jpg",
+      sortOrder: 6,
+      active: true,
+    },
+  ],
   blockedDates: [],
   bookings: [],
   transactions: [],
@@ -122,7 +209,25 @@ function loadState() {
     return structuredClone(defaultState);
   }
   try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+    const parsed = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+    // Backfill priceMin/priceMax on existing local store files if missing
+    if (Array.isArray(parsed.services)) {
+      parsed.services = parsed.services.map((svc) => {
+        const def = defaultState.services.find((d) => d.id === svc.id);
+        return {
+          ...def,
+          ...svc,
+          priceMin: svc.priceMin ?? def?.priceMin ?? Math.max(500, Math.floor((svc.price * 0.85) / 100) * 100),
+          priceMax: svc.priceMax ?? def?.priceMax ?? Math.ceil((svc.price * 1.2) / 100) * 100,
+          image: svc.image ?? def?.image ?? "/images/categories/parlour.jpg",
+        };
+      });
+    }
+    if (!parsed.galleryItems) parsed.galleryItems = structuredClone(defaultState.galleryItems);
+    if (!parsed.studioSettings.heroImageUrl) {
+      parsed.studioSettings.heroImageUrl = defaultState.studioSettings.heroImageUrl;
+    }
+    return parsed;
   } catch {
     return structuredClone(defaultState);
   }

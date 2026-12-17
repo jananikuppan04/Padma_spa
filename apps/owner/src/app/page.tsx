@@ -5,12 +5,14 @@ import {
   buildWhatsAppUrl,
   formatInr,
   getTodayIndiaDate,
+  timeSlots,
   type Booking,
   type BookingStatus,
   type PaymentMethod,
   type PaymentType,
 } from "@padma/shared";
 import {
+  Building2,
   CalendarCheck2,
   Check,
   Clock3,
@@ -19,6 +21,7 @@ import {
   Phone,
   RefreshCw,
   Sparkles,
+  Store,
   X,
 } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
@@ -45,6 +48,10 @@ export default function OwnerDashboardPage() {
   const [payMethod, setPayMethod] = useState<PaymentMethod>("upi");
   const [payType, setPayType] = useState<PaymentType>("settlement");
   const [payNote, setPayNote] = useState("");
+
+  const [confirmTarget, setConfirmTarget] = useState<Booking | null>(null);
+  const [assignTime, setAssignTime] = useState("10:00 AM");
+  const [finalQuote, setFinalQuote] = useState("");
 
   const today = getTodayIndiaDate();
 
@@ -81,6 +88,25 @@ export default function OwnerDashboardPage() {
     }
   }
 
+  async function handleScheduleAndConfirm(e: FormEvent) {
+    e.preventDefault();
+    if (!confirmTarget) return;
+    setError("");
+    setBusyId(confirmTarget.id);
+    try {
+      await ownerStore.updateBookingStatus(confirmTarget.id, "confirmed", {
+        time: assignTime,
+        total: finalQuote ? Number(finalQuote) : confirmTarget.total,
+      });
+      setConfirmTarget(null);
+      await refreshAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to confirm schedule.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function submitPayment(e: FormEvent) {
     e.preventDefault();
     if (!payTarget) return;
@@ -111,7 +137,7 @@ export default function OwnerDashboardPage() {
           </span>
           <h1 style={{ margin: "4px 0 4px", fontSize: "1.65rem" }}>Good day, Padma.</h1>
           <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--muted)" }}>
-            Today ({today}) · Single-artist schedule &amp; booking queue.
+            Today ({today}) · Incoming customer inquiries &amp; scheduled appointments.
           </p>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => void refreshAll()}>
@@ -128,7 +154,7 @@ export default function OwnerDashboardPage() {
           <strong>{stats.todayCount}</strong>
         </article>
         <article className="kpi-card">
-          <span><Clock3 size={15} color="var(--warning)" /> Pending Confirm</span>
+          <span><Clock3 size={15} color="var(--warning)" /> Pending Inquiries</span>
           <strong>{stats.pendingCount}</strong>
         </article>
         <article className="kpi-card">
@@ -167,25 +193,25 @@ export default function OwnerDashboardPage() {
         {filteredBookings.length === 0 ? (
           <div className="panel" style={{ textAlign: "center", padding: 28 }}>
             <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.9rem" }}>
-              No appointments in this view yet. Customer bookings from localhost:3000 appear here automatically.
+              No requests or appointments in this view yet. Customer inquiries from localhost:3000 notify you here automatically.
             </p>
           </div>
         ) : (
           filteredBookings.map((booking) => {
             const waHref = buildWhatsAppUrl(
               booking.phone,
-              `Hello ${booking.customerName}, this is Padma Spa regarding your booking ${booking.reference} on ${booking.date} at ${booking.time}.`,
+              `Hello ${booking.customerName}, this is Padma Spa regarding your ${booking.programType} request (${booking.reference}) on ${booking.date}.`,
             );
             return (
               <article key={booking.id} className="panel" style={{ display: "grid", gap: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
                   <div>
                     <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "var(--wine)" }}>
-                      {booking.reference} · {booking.date} · {booking.time}
+                      {booking.reference} · {booking.date} · {booking.status === "pending" ? booking.preferredSession : booking.time}
                     </span>
                     <h2 style={{ margin: "3px 0 2px", fontSize: "1.12rem" }}>{booking.customerName}</h2>
                     <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--muted)" }}>
-                      {booking.serviceName} ({booking.duration} min) · {formatInr(booking.total)}
+                      {booking.serviceName} ({booking.programType}) · Est. {booking.priceRangeLabel} · Quoted {formatInr(booking.total)}
                     </p>
                   </div>
                   <span className={`status-pill status-${booking.status}`}>
@@ -193,8 +219,30 @@ export default function OwnerDashboardPage() {
                   </span>
                 </div>
 
+                {/* Venue Preference Badge */}
+                <div
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: 10,
+                    background: booking.venueType === "on_location" ? "#fff4dc" : "var(--blush)",
+                    color: booking.venueType === "on_location" ? "#7a4600" : "var(--burgundy)",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 7,
+                  }}
+                >
+                  {booking.venueType === "on_location" ? <Building2 size={15} /> : <Store size={15} />}
+                  <span>
+                    {booking.venueType === "on_location"
+                      ? `On-Location / Mall / Hall: ${booking.venueAddress || "Venue details in notes"}`
+                      : "Straight at Padma Spa Studio"}
+                  </span>
+                </div>
+
                 {booking.notes && (
-                  <div style={{ padding: "8px 10px", borderRadius: 10, background: "var(--blush)", fontSize: "0.78rem", color: "var(--ink)" }}>
+                  <div style={{ padding: "8px 10px", borderRadius: 10, background: "var(--bg)", fontSize: "0.78rem", color: "var(--ink)" }}>
                     <strong>Note:</strong> {booking.notes}
                   </div>
                 )}
@@ -224,9 +272,13 @@ export default function OwnerDashboardPage() {
                       type="button"
                       disabled={busyId === booking.id}
                       className="btn btn-success btn-sm"
-                      onClick={() => void changeStatus(booking.id, "confirmed")}
+                      onClick={() => {
+                        setConfirmTarget(booking);
+                        setAssignTime(booking.time || "10:00 AM");
+                        setFinalQuote(String(booking.total));
+                      }}
                     >
-                      <Check size={14} /> Confirm
+                      <Check size={14} /> Confirm &amp; Schedule
                     </button>
                   )}
                   {booking.status === "confirmed" && (
@@ -298,6 +350,65 @@ export default function OwnerDashboardPage() {
           })
         )}
       </section>
+
+      {/* Confirm & Schedule Modal */}
+      {confirmTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm & Schedule Booking"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 100,
+            background: "rgba(45, 11, 31, 0.55)",
+            display: "grid",
+            placeItems: "center",
+            padding: 16,
+          }}
+        >
+          <div className="panel" style={{ width: "min(420px, 100%)", display: "grid", gap: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0 }}>Confirm &amp; Assign Time</h3>
+              <button
+                type="button"
+                onClick={() => setConfirmTarget(null)}
+                style={{ minWidth: 40, minHeight: 40, borderRadius: 10, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
+              {confirmTarget.customerName} · {confirmTarget.serviceName} ({confirmTarget.preferredSession})
+            </p>
+            <form onSubmit={handleScheduleAndConfirm} style={{ display: "grid", gap: 10 }}>
+              <div className="field">
+                <label htmlFor="assign-time">Confirmed Start Time ({confirmTarget.date})</label>
+                <select id="assign-time" value={assignTime} onChange={(e) => setAssignTime(e.target.value)}>
+                  {timeSlots.map((slot) => (
+                    <option key={slot} value={slot}>{slot}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="final-quote">Agreed Quote (INR) — Range: {confirmTarget.priceRangeLabel}</label>
+                <input
+                  id="final-quote"
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={finalQuote}
+                  onChange={(e) => setFinalQuote(e.target.value)}
+                  required
+                />
+              </div>
+              <button type="submit" className="btn btn-primary btn-full" disabled={busyId === confirmTarget.id}>
+                <Check size={16} /> Confirm Appointment
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Record Payment Modal */}
       {payTarget && (

@@ -2,8 +2,9 @@
 
 import {
   bridalPackages,
-  formatInr,
-  GALLERY_PORTFOLIO,
+  formatPriceRange,
+  formatServicePriceRange,
+  getCategoryImage,
   SERVICE_CATEGORIES,
 } from "@padma/shared";
 import { Check, Clock3, Heart, Search, Sparkles } from "lucide-react";
@@ -15,6 +16,14 @@ import { useCustomerApp } from "@/components/customer-context";
 import { ServiceCardSkeleton } from "@/components/skeleton-cards";
 
 type ExploreTab = "services" | "bridal" | "gallery";
+
+const CATEGORY_PILLARS = [
+  { key: "Makeup", label: "Makeup", defaultRange: [3000, 10500] as const },
+  { key: "Hair", label: "Hair Styling", defaultRange: [1500, 2500] as const },
+  { key: "Aari Work", label: "Aari Work", defaultRange: [2500, 5000] as const },
+  { key: "Parlour", label: "Parlour Care", defaultRange: [2500, 3800] as const },
+  { key: "Skin", label: "Glow & Skin", defaultRange: [2000, 3000] as const },
+] as const;
 
 function ExploreContent() {
   const params = useSearchParams();
@@ -28,7 +37,19 @@ function ExploreContent() {
   const [query, setQuery] = useState("");
   const [galleryFilter, setGalleryFilter] = useState("All");
 
-  const { services, savedServiceIds, toggleSavedService, loading } = useCustomerApp();
+  const { services, galleryItems, savedServiceIds, toggleSavedService, loading } = useCustomerApp();
+
+  const categoryShowcase = useMemo(
+    () =>
+      CATEGORY_PILLARS.map((pillar) => {
+        const matching = services.filter((s) => s.category === pillar.key);
+        const min = matching.length > 0 ? Math.min(...matching.map((m) => m.priceMin)) : pillar.defaultRange[0];
+        const max = matching.length > 0 ? Math.max(...matching.map((m) => m.priceMax)) : pillar.defaultRange[1];
+        const image = matching[0]?.image || getCategoryImage(pillar.key);
+        return { ...pillar, range: [min, max] as const, image };
+      }),
+    [services],
+  );
 
   const categories = useMemo(() => {
     const fromData = Array.from(new Set(services.map((s) => s.category)));
@@ -49,9 +70,9 @@ function ExploreContent() {
   }, [services, category, query]);
 
   const filteredGallery = useMemo(() => {
-    if (galleryFilter === "All") return GALLERY_PORTFOLIO;
-    return GALLERY_PORTFOLIO.filter((item) => item.category === galleryFilter);
-  }, [galleryFilter]);
+    if (galleryFilter === "All") return galleryItems;
+    return galleryItems.filter((item) => item.category === galleryFilter);
+  }, [galleryFilter, galleryItems]);
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -61,7 +82,7 @@ function ExploreContent() {
         </span>
         <h1 style={{ margin: "4px 0 6px", fontSize: "1.75rem" }}>Explore Studio</h1>
         <p style={{ margin: 0, fontSize: "0.86rem", color: "var(--muted)" }}>
-          Makeup, Hair Styling, Aari Work, Parlour Services &amp; Bridal Showcase.
+          Browse service categories with approximate price ranges. Final pricing is confirmed based on your event &amp; requirements.
         </p>
       </div>
 
@@ -111,6 +132,43 @@ function ExploreContent() {
 
       {tab === "services" && (
         <>
+          {/* Category Photo Cards */}
+          <div style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none" }}>
+            {categoryShowcase.map((cat) => {
+              const isActive = category === cat.key;
+              return (
+                <button
+                  key={cat.key}
+                  type="button"
+                  onClick={() => setCategory(isActive ? "All" : cat.key)}
+                  style={{
+                    flex: "0 0 148px",
+                    padding: 0,
+                    overflow: "hidden",
+                    borderRadius: 16,
+                    border: isActive ? "2px solid var(--burgundy)" : "1px solid var(--line)",
+                    background: isActive ? "var(--blush)" : "#fff",
+                    textAlign: "left",
+                    cursor: "pointer",
+                    boxShadow: "var(--shadow-sm)",
+                  }}
+                >
+                  <div style={{ position: "relative", height: 84, width: "100%" }}>
+                    <Image src={cat.image} alt={cat.label} fill sizes="160px" style={{ objectFit: "cover" }} />
+                  </div>
+                  <div style={{ padding: "8px 10px" }}>
+                    <strong style={{ display: "block", fontSize: "0.82rem", color: "var(--burgundy-deep)" }}>
+                      {cat.label}
+                    </strong>
+                    <small style={{ fontSize: "0.69rem", fontWeight: 700, color: "var(--wine)" }}>
+                      {formatPriceRange(cat.range[0], cat.range[1])}
+                    </small>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
           <label className="search-bar">
             <Search size={18} color="var(--muted)" />
             <input
@@ -160,30 +218,40 @@ function ExploreContent() {
             <div className="services-stack">
               {filteredServices.map((service) => {
                 const saved = savedServiceIds.includes(service.id);
+                const imgSrc = service.image || getCategoryImage(service.category);
                 return (
                   <article className="service-card" key={service.id}>
-                    <div className="service-card-top">
-                      <span className="service-badge">{service.category}</span>
-                      <strong className="service-price-tag">{formatInr(service.price)}</strong>
+                    <div className="service-card-media">
+                      <Image src={imgSrc} alt={service.name} fill sizes="420px" />
+                      <div className="service-card-media-overlay">
+                        <span className="service-badge">{service.category}</span>
+                        <span className="service-range-pill">{formatServicePriceRange(service)}</span>
+                      </div>
                     </div>
-                    <h3>{service.name}</h3>
-                    <p>{service.description}</p>
-                    <div className="service-card-footer">
-                      <span className="duration-pill">
-                        <Clock3 size={14} /> {service.duration} min
-                      </span>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <button
-                          type="button"
-                          className={`save-heart-btn ${saved ? "saved" : ""}`}
-                          aria-label={saved ? `Unsave ${service.name}` : `Save ${service.name}`}
-                          onClick={() => toggleSavedService(service.id)}
-                        >
-                          <Heart size={17} fill={saved ? "currentColor" : "none"} />
-                        </button>
-                        <Link href={`/book?service=${service.id}`} className="btn btn-primary btn-sm">
-                          Book Now
-                        </Link>
+
+                    <div className="service-card-content">
+                      <h3>{service.name}</h3>
+                      <p>{service.description}</p>
+                      <small style={{ color: "var(--wine)", fontSize: "0.72rem", fontWeight: 700 }}>
+                        Approx. range · Studio or On-Location
+                      </small>
+                      <div className="service-card-footer">
+                        <span className="duration-pill">
+                          <Clock3 size={14} /> ~{service.duration} min
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <button
+                            type="button"
+                            className={`save-heart-btn ${saved ? "saved" : ""}`}
+                            aria-label={saved ? `Unsave ${service.name}` : `Save ${service.name}`}
+                            onClick={() => toggleSavedService(service.id)}
+                          >
+                            <Heart size={17} fill={saved ? "currentColor" : "none"} />
+                          </button>
+                          <Link href={`/book?service=${service.id}`} className="btn btn-primary btn-sm">
+                            Book / Enquire
+                          </Link>
+                        </div>
                       </div>
                     </div>
                   </article>
@@ -204,47 +272,40 @@ function ExploreContent() {
               Consultation · Trial · Rituals · Muhurtham
             </h2>
             <p style={{ margin: 0, fontSize: "0.84rem", color: "#f1dae2", lineHeight: 1.5 }}>
-              Every bridal package is personally guided by Padma so your look matches your silk saree, jewellery and ceremony timing.
+              Every bridal package is tailored to your silk saree, jewellery, and whether you prefer visiting our studio or getting styled at your marriage hall / venue.
             </p>
           </div>
 
           {bridalPackages.map((pkg, idx) => (
             <article
               key={pkg.name}
-              className="surface-card"
-              style={{
-                borderColor: idx === 1 ? "var(--gold)" : "var(--line)",
-                display: "grid",
-                gap: 10,
-              }}
+              className="service-card"
+              style={{ borderColor: idx === 1 ? "var(--gold)" : "var(--line)" }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                <div>
-                  {idx === 1 && (
-                    <span className="service-badge" style={{ marginBottom: 6, background: "#fff4dc", color: "#8f5400" }}>
-                      Most Popular
-                    </span>
-                  )}
-                  <h3 style={{ margin: 0, fontSize: "1.2rem" }}>{pkg.name}</h3>
-                </div>
-                <div style={{ textAlign: "right" }}>
-                  <small style={{ display: "block", fontSize: "0.68rem", color: "var(--muted)" }}>Starting from</small>
-                  <strong style={{ fontFamily: "Georgia, serif", fontSize: "1.25rem", color: "var(--burgundy)" }}>
-                    {formatInr(pkg.price)}
-                  </strong>
+              <div className="service-card-media" style={{ height: 140 }}>
+                <Image src={pkg.image} alt={pkg.name} fill sizes="460px" />
+                <div className="service-card-media-overlay">
+                  <span className="service-badge">{idx === 1 ? "Most Popular" : "Bridal Package"}</span>
+                  <span className="service-range-pill">{formatPriceRange(pkg.priceMin, pkg.priceMax)}</span>
                 </div>
               </div>
-              <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--muted)" }}>{pkg.description}</p>
-              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 6 }}>
-                {pkg.features.map((f) => (
-                  <li key={f} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", color: "var(--ink)" }}>
-                    <Check size={15} color="var(--wine)" /> {f}
-                  </li>
-                ))}
-              </ul>
-              <Link href={`/book?service=${pkg.serviceCode}`} className="btn btn-primary btn-sm btn-full">
-                Book Consultation / Trial
-              </Link>
+              <div className="service-card-content">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <h3 style={{ margin: 0, fontSize: "1.2rem" }}>{pkg.name}</h3>
+                  <small style={{ color: "var(--muted)", fontSize: "0.72rem" }}>Approx. range</small>
+                </div>
+                <p>{pkg.description}</p>
+                <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 6 }}>
+                  {pkg.features.map((f) => (
+                    <li key={f} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.82rem", color: "var(--ink)" }}>
+                      <Check size={15} color="var(--wine)" /> {f}
+                    </li>
+                  ))}
+                </ul>
+                <Link href={`/book?service=${pkg.serviceCode}`} className="btn btn-primary btn-sm btn-full" style={{ marginTop: 6 }}>
+                  Enquire / Book Bridal Program
+                </Link>
+              </div>
             </article>
           ))}
         </div>
@@ -253,7 +314,7 @@ function ExploreContent() {
       {tab === "gallery" && (
         <div style={{ display: "grid", gap: 12 }}>
           <div className="chips-scroll" role="group" aria-label="Gallery filter">
-            {["All", "Makeup", "Hair", "Aari Work", "Parlour"].map((cat) => (
+            {["All", "Makeup", "Hair", "Aari Work", "Parlour", "Skin"].map((cat) => (
               <button
                 key={cat}
                 type="button"
@@ -269,14 +330,12 @@ function ExploreContent() {
             {filteredGallery.map((item) => (
               <article key={item.id} className="gallery-card">
                 <div className="gallery-photo-wrap">
-                  <div className="gallery-photo-frame">
-                    <Image
-                      src="/images/padma-bride.png"
-                      alt={item.title}
-                      fill
-                      sizes="110px"
-                    />
-                  </div>
+                  <Image
+                    src={item.image}
+                    alt={item.title}
+                    fill
+                    sizes="260px"
+                  />
                 </div>
                 <div className="gallery-card-body">
                   <span className="service-badge" style={{ width: "fit-content" }}>{item.category}</span>
@@ -294,7 +353,7 @@ function ExploreContent() {
                       alignItems: "center",
                     }}
                   >
-                    Book this style →
+                    Enquire for this style →
                   </Link>
                 </div>
               </article>

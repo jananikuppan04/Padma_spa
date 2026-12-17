@@ -101,7 +101,7 @@ function ShellContent({ children }: { children: ReactNode }) {
               }}
             >
               <Users size={16} />
-              <span>Clients</span>
+              <span className="owner-clients-label">Clients</span>
             </Link>
             <button
               type="button"

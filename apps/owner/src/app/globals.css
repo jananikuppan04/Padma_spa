@@ -29,17 +29,19 @@
 
 html {
   scroll-behavior: smooth;
-  overflow-x: clip;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
   margin: 0;
   min-height: 100dvh;
+  max-width: 100%;
   color: var(--ink);
   background: var(--bg);
   font-family: "Inter", "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
-  overflow-x: clip;
+  overflow-x: hidden;
 }
 
 button,
@@ -163,7 +165,22 @@ p {
 .owner-main {
   width: min(1080px, 100%);
   margin-inline: auto;
-  padding: 14px 14px calc(92px + env(safe-area-inset-bottom));
+  padding: 14px 12px calc(92px + env(safe-area-inset-bottom));
+  overflow-x: hidden;
+}
+
+.owner-main > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 420px) {
+  .owner-badge {
+    display: none;
+  }
+  .owner-clients-label {
+    display: none;
+  }
 }
 
 .owner-bottom-nav {
@@ -234,8 +251,11 @@ p {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 18px;
-  padding: 16px;
+  padding: 14px;
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .kpi-grid {
@@ -515,6 +535,9 @@ p {
   overflow-x: auto;
   padding-bottom: 4px;
   scrollbar-width: none;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
 }
 
 .chips-scroll::-webkit-scrollbar {

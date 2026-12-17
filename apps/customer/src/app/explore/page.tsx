@@ -75,7 +75,7 @@ function ExploreContent() {
   }, [galleryFilter, galleryItems]);
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div style={{ display: "grid", gap: 16, minWidth: 0, maxWidth: "100%" }}>
       <div>
         <span className="eyebrow">
           <Sparkles size={13} /> Curated by Padma
@@ -133,7 +133,7 @@ function ExploreContent() {
       {tab === "services" && (
         <>
           {/* Category Photo Cards */}
-          <div style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none" }}>
+          <div style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none", minWidth: 0, maxWidth: "100%", width: "100%" }}>
             {categoryShowcase.map((cat) => {
               const isActive = category === cat.key;
               return (

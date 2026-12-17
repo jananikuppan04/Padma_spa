@@ -235,14 +235,14 @@ export default function OwnerServicesPage() {
   }
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
-        <div>
+    <div style={{ display: "grid", gap: 16, minWidth: 0, maxWidth: "100%" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-start", gap: 10, minWidth: 0 }}>
+        <div style={{ minWidth: 0, flex: "1 1 210px" }}>
           <span className="eyebrow">
             <Scissors size={13} /> Catalogue &amp; Photos
           </span>
-          <h1 style={{ margin: "4px 0 4px", fontSize: "1.65rem" }}>Services, Photos &amp; Gallery</h1>
-          <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--muted)" }}>
+          <h1 style={{ margin: "4px 0 4px", fontSize: "1.55rem" }}>Services, Photos &amp; Gallery</h1>
+          <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
             Update service prices, upload new service photos, and manage Home &amp; Gallery images.
           </p>
         </div>
@@ -443,19 +443,19 @@ export default function OwnerServicesPage() {
                     gap: 10,
                   }}
                 >
-                  <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-                    <div style={{ position: "relative", width: 72, height: 72, borderRadius: 14, overflow: "hidden", flexShrink: 0, border: "1px solid var(--line)" }}>
-                      <Image src={thumb} alt={service.name} fill sizes="72px" style={{ objectFit: "cover" }} />
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-start", minWidth: 0 }}>
+                    <div style={{ position: "relative", width: 68, height: 68, borderRadius: 14, overflow: "hidden", flexShrink: 0, border: "1px solid var(--line)" }}>
+                      <Image src={thumb} alt={service.name} fill sizes="68px" style={{ objectFit: "cover" }} />
                     </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ flex: "1 1 170px", minWidth: 0 }}>
                       <span className="eyebrow">{service.category}</span>
-                      <h3 style={{ margin: "2px 0 3px", fontSize: "1.05rem" }}>{service.name}</h3>
+                      <h3 style={{ margin: "2px 0 3px", fontSize: "1.02rem" }}>{service.name}</h3>
                       <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--muted)" }}>
                         {service.description}
                       </p>
                     </div>
-                    <div style={{ textAlign: "right", flexShrink: 0 }}>
-                      <strong style={{ display: "block", fontFamily: "Georgia, serif", fontSize: "0.94rem", color: "var(--burgundy)", whiteSpace: "nowrap" }}>
+                    <div style={{ textAlign: "left", flex: "1 0 100%", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                      <strong style={{ fontFamily: "Georgia, serif", fontSize: "0.94rem", color: "var(--burgundy)" }}>
                         {formatServicePriceRange(service)}
                       </strong>
                       <small style={{ color: "var(--muted)", fontSize: "0.72rem" }}>
@@ -464,7 +464,7 @@ export default function OwnerServicesPage() {
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
                     <span style={{ fontSize: "0.76rem", color: "var(--muted)", fontWeight: 700 }}>
                       ~{service.duration} min · {service.active ? "Visible to customers" : "Paused"}
                     </span>
@@ -568,23 +568,25 @@ export default function OwnerServicesPage() {
           )}
 
           {/* Gallery List */}
-          <section style={{ display: "grid", gap: 10 }}>
+          <section style={{ display: "grid", gap: 10, minWidth: 0 }}>
             {galleryItems.map((item) => (
-              <article key={item.id} className="panel" style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                <div style={{ position: "relative", width: 76, height: 76, borderRadius: 14, overflow: "hidden", flexShrink: 0, border: "1px solid var(--line)" }}>
-                  <Image src={item.image} alt={item.title} fill sizes="76px" style={{ objectFit: "cover" }} />
+              <article key={item.id} className="panel" style={{ display: "grid", gap: 10, minWidth: 0 }}>
+                <div style={{ display: "flex", gap: 12, alignItems: "flex-start", minWidth: 0 }}>
+                  <div style={{ position: "relative", width: 72, height: 72, borderRadius: 14, overflow: "hidden", flexShrink: 0, border: "1px solid var(--line)" }}>
+                    <Image src={item.image} alt={item.title} fill sizes="72px" style={{ objectFit: "cover" }} />
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <span className="eyebrow">{item.category}</span>
+                    <h3 style={{ margin: "2px 0 3px", fontSize: "1rem" }}>{item.title}</h3>
+                    <p style={{ margin: 0, fontSize: "0.76rem", color: "var(--muted)" }}>{item.caption}</p>
+                  </div>
                 </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <span className="eyebrow">{item.category}</span>
-                  <h3 style={{ margin: "2px 0 3px", fontSize: "1rem" }}>{item.title}</h3>
-                  <p style={{ margin: 0, fontSize: "0.76rem", color: "var(--muted)" }}>{item.caption}</p>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 6, borderTop: "1px solid var(--line)" }}>
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => startEditGallery(item)}>
                     <Edit3 size={14} /> Edit
                   </button>
-                  <button type="button" className="btn btn-danger btn-sm" onClick={() => void handleDeleteGallery(item.id)}>
-                    <Trash2 size={14} />
+                  <button type="button" className="btn btn-danger btn-sm" aria-label={`Delete ${item.title}`} onClick={() => void handleDeleteGallery(item.id)}>
+                    <Trash2 size={14} /> Remove
                   </button>
                 </div>
               </article>

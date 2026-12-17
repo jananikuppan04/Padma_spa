@@ -63,8 +63,8 @@ export function PhotoPicker({
   }
 
   return (
-    <div style={{ display: "grid", gap: 10, padding: 12, borderRadius: 14, background: "var(--bg)", border: "1px solid var(--line)" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+    <div style={{ display: "grid", gap: 10, padding: 12, borderRadius: 14, background: "var(--bg)", border: "1px solid var(--line)", minWidth: 0, maxWidth: "100%", overflow: "hidden" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, minWidth: 0 }}>
         <strong style={{ fontSize: "0.82rem", color: "var(--burgundy)" }}>{label}</strong>
         <label
           style={{
@@ -93,17 +93,17 @@ export function PhotoPicker({
 
       {/* Live Preview */}
       {value && (
-        <div style={{ position: "relative", height: 180, width: "100%", borderRadius: 12, overflow: "hidden", border: "1px solid var(--line)", background: "var(--blush)" }}>
+        <div style={{ position: "relative", height: 180, width: "100%", minWidth: 0, borderRadius: 12, overflow: "hidden", border: "1px solid var(--line)", background: "var(--blush)" }}>
           <Image src={value} alt="Selected preview" fill sizes="400px" style={{ objectFit: "contain" }} />
         </div>
       )}
 
       {/* Studio / Home / Explore Presets */}
-      <div>
+      <div style={{ minWidth: 0, maxWidth: "100%", overflow: "hidden" }}>
         <small style={{ display: "block", fontSize: "0.72rem", color: "var(--muted)", marginBottom: 6 }}>
           Or pick from Studio / Home / Explore photos:
         </small>
-        <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
+        <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4, width: "100%", maxWidth: "100%", WebkitOverflowScrolling: "touch" }}>
           {STUDIO_IMAGE_PRESETS.map((preset) => {
             const active = value === preset.url;
             return (
@@ -134,7 +134,7 @@ export function PhotoPicker({
       </div>
 
       {/* Direct URL input */}
-      <div className="field">
+      <div className="field" style={{ minWidth: 0 }}>
         <label htmlFor={`photo-url-${label}`} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
           <Link2 size={13} /> Image URL or Uploaded Photo
         </label>
@@ -144,11 +144,12 @@ export function PhotoPicker({
           onChange={(e) => onChange(e.target.value)}
           placeholder="/images/categories/makeup.jpg or https://..."
           readOnly={value.startsWith("data:")}
+          style={{ minWidth: 0, width: "100%" }}
         />
         {value.startsWith("data:") && (
           <button
             type="button"
-            className="btn btn-outline btn-sm"
+            className="btn btn-outline btn-sm btn-full"
             onClick={() => onChange(STUDIO_IMAGE_PRESETS[0].url)}
           >
             Reset to Preset Photo

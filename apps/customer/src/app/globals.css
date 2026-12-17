@@ -31,17 +31,19 @@
 
 html {
   scroll-behavior: smooth;
-  overflow-x: clip;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
   margin: 0;
   min-height: 100dvh;
+  max-width: 100%;
   color: var(--ink);
   background: var(--ivory);
   font-family: "Inter", "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
-  overflow-x: clip;
+  overflow-x: hidden;
 }
 
 button,
@@ -151,8 +153,14 @@ p {
 .app-main {
   width: min(980px, 100%);
   margin-inline: auto;
-  padding: 14px 14px calc(94px + env(safe-area-inset-bottom));
+  padding: 14px 12px calc(94px + env(safe-area-inset-bottom));
   animation: fadeSlideUp 0.26s ease-out;
+  overflow-x: hidden;
+}
+
+.app-main > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 @keyframes fadeSlideUp {
@@ -313,8 +321,11 @@ p {
   background: var(--card-bg);
   border: 1px solid var(--line);
   border-radius: 20px;
-  padding: 16px;
+  padding: 15px;
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* Buttons */
@@ -698,6 +709,9 @@ p {
   overflow-x: auto;
   padding-bottom: 4px;
   scrollbar-width: none;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
 }
 
 .chips-scroll::-webkit-scrollbar {
